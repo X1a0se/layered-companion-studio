@@ -11,7 +11,7 @@ const ready = existsSync(SPEC) && existsSync(MAN);
 
 describe.skipIf(!ready)('tenshi expressions (auto rig)', () => {
   const rig = ready ? buildAutoRig(JSON.parse(readFileSync(SPEC, 'utf8')) as PartsSpec, JSON.parse(readFileSync(MAN, 'utf8'))) : null!;
-  const ev = new RigEvaluator(rig);
+  const ev = ready ? new RigEvaluator(rig) : null!;
   const op = (p: Params) => Object.fromEntries(ev.evaluate({ ...defaultParams(), ...p }).map(f => [f.part.id, f.part.visible === false ? 0 : f.opacity]));
   const steps = (a: number, b: number, n: number) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
 

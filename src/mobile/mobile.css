@@ -1,0 +1,1169 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Mobile-First Companion Experience & Android Safe-Area Styling
+   Designed for Flandre Scarlet / Layered Avatar Studio Android APK.
+   Only activates on narrow viewports (<= 768px) or when .is-mobile-apk is set,
+   keeping Desktop Electron / Web 100% untouched.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --flandre-crimson: #e14b6a;
+  --flandre-gold: #f5c97a;
+  --glass-bg: rgba(18, 16, 24, 0.72);
+  --glass-border: rgba(255, 214, 224, 0.18);
+}
+
+/* Floating tap ripple heart/sparkle feedback */
+.touch-ripple {
+  position: fixed;
+  pointer-events: none;
+  z-index: 45;
+  transform: translate(-50%, -50%);
+  font-size: 22px;
+  animation: las-touch-float 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  filter: drop-shadow(0 2px 8px rgba(225, 75, 106, 0.65));
+}
+
+@keyframes las-touch-float {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.6); }
+  25% { opacity: 1; transform: translate(-50%, -85%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -170%) scale(0.95); }
+}
+
+/* Mobile Top Floating Bar (hidden on desktop) */
+.mobile-topbar {
+  display: none;
+}
+
+.mobile-quick-tray {
+  display: none;
+}
+
+.panel-mobile-head {
+  display: none;
+}
+
+.mobile-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(8, 7, 12, 0.52);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: las-fade-in 0.18s ease-out;
+}
+
+.mobile-sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 82vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, rgba(28, 24, 36, 0.96), rgba(18, 16, 24, 0.98));
+  border-top: 1px solid rgba(255, 210, 224, 0.22);
+  border-radius: 22px 22px 0 0;
+  padding: 12px 16px calc(18px + var(--sab));
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.55);
+  color: #f3eff7;
+  animation: las-sheet-up 0.22s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+
+.mobile-sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  margin: 0 auto 14px;
+}
+
+.mobile-sheet-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.mobile-sheet-title h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.mobile-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.mobile-sheet-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f7f3fb;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.mobile-sheet-card:active {
+  transform: scale(0.97);
+}
+
+.mobile-sheet-card.accent {
+  background: linear-gradient(135deg, rgba(225, 75, 106, 0.26), rgba(155, 89, 182, 0.18));
+  border-color: rgba(245, 160, 184, 0.38);
+}
+
+.mobile-sheet-card-icon {
+  font-size: 19px;
+  line-height: 1;
+}
+
+.mobile-sheet-card-label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.mobile-sheet-card-sub {
+  font-size: 11px;
+  color: rgba(240, 232, 245, 0.62);
+}
+
+.mobile-sheet-section {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 12px;
+  margin-top: 8px;
+}
+
+.mobile-sheet-section-label {
+  font-size: 12px;
+  color: rgba(240, 232, 245, 0.65);
+  margin-bottom: 8px;
+}
+
+.mobile-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mobile-pill-row button {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1ebf6;
+  font-size: 12.5px;
+}
+
+.mobile-pill-row button.on {
+  background: rgba(225, 75, 106, 0.34);
+  border-color: rgba(245, 160, 184, 0.65);
+  color: #fff;
+}
+
+.mobile-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mobile-volume-row input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--flandre-crimson);
+}
+
+/* Mobile Settings Modal internal widgets */
+.las-mobile-settings-modal {
+  max-width: 540px;
+}
+
+.las-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.las-seg-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 6px;
+}
+
+.las-seg-group button {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e6e0ee;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.las-seg-group button.on {
+  background: rgba(225, 75, 106, 0.32);
+  border-color: rgba(245, 160, 184, 0.72);
+  color: #fff;
+  font-weight: 600;
+}
+
+.las-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.las-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #e4deec;
+}
+
+.las-card-info {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(225, 75, 106, 0.1);
+  border: 1px solid rgba(245, 160, 184, 0.25);
+}
+
+.las-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: #ffdce6;
+}
+
+.las-perm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+
+.las-action-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.las-action-row > button {
+  flex: 1;
+  min-width: 120px;
+}
+
+.las-btn-danger,
+.las-btn.danger {
+  background: rgba(217, 56, 78, 0.85);
+  border-color: rgba(255, 140, 155, 0.6);
+  color: #fff;
+}
+
+@keyframes las-sheet-up {
+  from { transform: translateY(32px); opacity: 0.4; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes las-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ── Overlay Mode (?overlay=1) for Android Floating Window ── */
+.app.is-overlay-mode {
+  background: transparent !important;
+}
+
+.app.is-overlay-mode .stage {
+  background: transparent !important;
+}
+
+.app.is-overlay-mode .stage-toolbar,
+.app.is-overlay-mode .mobile-topbar,
+.app.is-overlay-mode .mobile-quick-tray,
+.app.is-overlay-mode .chat-bar,
+.app.is-overlay-mode .hud,
+.app.is-overlay-mode .panel,
+.app.is-overlay-mode .menu-toggle {
+  display: none !important;
+}
+
+.app.is-overlay-mode .dialogue-stack {
+  bottom: 6px;
+  left: 6px;
+  right: 6px;
+  max-width: none;
+  transform: none;
+}
+
+.app.is-overlay-mode .dialogue-box {
+  padding: 6px 9px;
+  font-size: 11px;
+  border-radius: 12px;
+}
+
+/* ── Responsive Mobile Layout (Android phones & narrow screens) ── */
+@media (max-width: 768px) {
+  html, body, #root, .app {
+    height: 100dvh;
+    width: 100vw;
+    overflow: hidden;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .app {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Hide desktop toolbar & side menu toggle in favor of sleek mobile pill bar */
+  .stage-toolbar {
+    display: none !important;
+  }
+
+  .menu-toggle {
+    display: none !important;
+  }
+
+  .hud {
+    display: none !important;
+  }
+
+  .status {
+    top: calc(62px + var(--sat)) !important;
+    left: 16px !important;
+    right: 16px !important;
+    transform: none !important;
+    text-align: center;
+  }
+
+  /* When user explicitly opens the advanced Studio Panel on mobile, render as full-screen sheet */
+  .app:not(.menu-closed) .panel {
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    padding-top: calc(10px + var(--sat));
+    padding-bottom: calc(24px + var(--sab));
+    background: rgba(20, 18, 28, 0.98);
+    backdrop-filter: blur(16px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .panel-mobile-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding: 8px 4px 12px;
+    margin: -4px 0 8px;
+    background: rgba(20, 18, 28, 0.96);
+    border-bottom: 1px solid rgba(255, 210, 224, 0.14);
+  }
+
+  .panel-mobile-back {
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(245, 160, 184, 0.55);
+    background: rgba(225, 75, 106, 0.28);
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .panel-mobile-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f3eff7;
+  }
+
+  .panel-mobile-close {
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: absolute;
+    top: calc(10px + var(--sat));
+    left: calc(12px + var(--sal));
+    right: calc(12px + var(--sar));
+    z-index: 25;
+    pointer-events: none;
+    gap: 8px;
+  }
+
+  .mobile-brand-pill {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 13px;
+    border-radius: 999px;
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: #fff4f7;
+    font-size: 13.5px;
+    font-weight: 600;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+  }
+
+  .mobile-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #53e29a;
+    box-shadow: 0 0 8px rgba(83, 226, 154, 0.8);
+  }
+
+  .mobile-status-dot.remote {
+    background: #62b6ff;
+    box-shadow: 0 0 8px rgba(98, 182, 255, 0.8);
+  }
+
+  .mobile-top-actions {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .mobile-icon-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: #fff3f6;
+    font-size: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+    cursor: pointer;
+    transition: transform 0.12s ease, background 0.15s ease;
+  }
+
+  .mobile-icon-btn:active {
+    transform: scale(0.92);
+  }
+
+  .mobile-icon-btn.active {
+    background: rgba(225, 75, 106, 0.5);
+    border-color: rgba(255, 185, 204, 0.72);
+  }
+
+  /* Quick expression & motion pill strip */
+  .mobile-quick-tray {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: absolute;
+    top: calc(58px + var(--sat));
+    left: 12px;
+    right: 12px;
+    z-index: 24;
+    padding: 8px 10px;
+    border-radius: 16px;
+    background: rgba(18, 15, 24, 0.78);
+    border: 1px solid rgba(255, 214, 224, 0.18);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.34);
+  }
+
+  .mobile-quick-row {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .mobile-quick-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mobile-quick-row button {
+    flex: 0 0 auto;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.07);
+    color: #f6eef9;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .mobile-quick-row button.on {
+    background: rgba(225, 75, 106, 0.45);
+    border-color: rgba(255, 190, 208, 0.72);
+    color: #fff;
+  }
+
+  /* Galgame Dialogue Stack */
+  .dialogue-stack {
+    left: 12px !important;
+    right: 12px !important;
+    transform: none !important;
+    width: auto !important;
+    max-width: none !important;
+    bottom: calc(16px + var(--sab)) !important;
+  }
+
+  .dialogue-stack.above-chat {
+    bottom: calc(74px + var(--sab)) !important;
+  }
+
+  .dialogue-box {
+    border-radius: 18px !important;
+    padding: 12px 15px !important;
+    background: rgba(20, 16, 28, 0.84) !important;
+    border: 1px solid rgba(255, 196, 214, 0.28) !important;
+    backdrop-filter: blur(16px) !important;
+    -webkit-backdrop-filter: blur(16px) !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42) !important;
+  }
+
+  .dialogue-speaker {
+    color: var(--flandre-gold) !important;
+    font-size: 13px !important;
+  }
+
+  .dialogue-body {
+    font-size: 14.5px !important;
+    line-height: 1.55 !important;
+  }
+
+  /* Sleek Bottom Chat Bar */
+  .chat-bar {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: calc(10px + var(--sab)) !important;
+    transform: none !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 6px 8px !important;
+    border-radius: 999px !important;
+    background: rgba(20, 17, 28, 0.82) !important;
+    border: 1px solid rgba(255, 206, 220, 0.22) !important;
+    backdrop-filter: blur(18px) !important;
+    -webkit-backdrop-filter: blur(18px) !important;
+    gap: 6px !important;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.44) !important;
+  }
+
+  .chat-bar .chat-input {
+    min-width: 0;
+    flex: 1;
+    font-size: 15px !important;
+    padding: 8px 10px !important;
+    background: transparent !important;
+    border: none !important;
+  }
+
+  .chat-bar .chat-vol,
+  .chat-bar .chat-reset {
+    display: none !important;
+  }
+
+  .chat-bar .chat-mic {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .chat-bar .chat-send,
+  .chat-bar .chat-stop {
+    padding: 8px 14px !important;
+    border-radius: 999px !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    background: linear-gradient(135deg, #e14b6a, #c73659) !important;
+    border: none !important;
+    color: #fff !important;
+    flex-shrink: 0;
+  }
+
+  .chat-bar .chat-error {
+    bottom: calc(100% + 10px) !important;
+    left: 4px !important;
+    right: 4px !important;
+    border-radius: 14px !important;
+  }
+
+  /* Modals fit mobile screens gracefully */
+  .las-modal-backdrop {
+    z-index: 80;
+    padding: 10px;
+  }
+
+  .las-modal-card {
+    width: 96vw !important;
+    max-width: 96vw !important;
+    max-height: 88dvh !important;
+    border-radius: 20px !important;
+  }
+
+  .las-form-grid,
+  .las-tpl-grid,
+  .las-field-row {
+    grid-template-columns: 1fr !important;
+  }
+
+  .las-form-grid > .las-span-2 {
+    grid-column: auto !important;
+  }
+
+  .las-tour-kbd-hint {
+    display: none;
+  }
+}
+
+/* ── Force Mobile Layout on Android APK (Portrait & Landscape) + Soft Keyboard ── */
+html.is-mobile-apk,
+html.is-mobile-apk body,
+html.is-mobile-apk #root,
+html.is-mobile-apk .app {
+  height: var(--las-vv-height, 100dvh);
+  width: 100vw;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.is-mobile-apk .app {
+  grid-template-columns: 1fr !important;
+}
+
+html.is-mobile-apk .stage-toolbar,
+html.is-mobile-apk .menu-toggle,
+html.is-mobile-apk .hud {
+  display: none !important;
+}
+
+html.is-mobile-apk .status {
+  top: calc(62px + var(--sat)) !important;
+  left: 16px !important;
+  right: 16px !important;
+  transform: none !important;
+  text-align: center;
+}
+
+html.is-mobile-apk .app:not(.menu-closed) .panel {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  width: 100vw !important;
+  max-width: 100vw !important;
+  padding-top: calc(10px + var(--sat));
+  padding-bottom: calc(24px + var(--sab));
+  background: rgba(20, 18, 28, 0.98);
+  backdrop-filter: blur(16px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.is-mobile-apk .panel-mobile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 8px 4px 12px;
+  margin: -4px 0 8px;
+  background: rgba(20, 18, 28, 0.96);
+  border-bottom: 1px solid rgba(255, 210, 224, 0.14);
+}
+
+html.is-mobile-apk .panel-mobile-back {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 160, 184, 0.55);
+  background: rgba(225, 75, 106, 0.28);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+html.is-mobile-apk .panel-mobile-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f3eff7;
+}
+
+html.is-mobile-apk .panel-mobile-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html.is-mobile-apk .mobile-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: absolute;
+  top: calc(10px + var(--sat));
+  left: calc(12px + var(--sal));
+  right: calc(12px + var(--sar));
+  z-index: 25;
+  pointer-events: none;
+  gap: 8px;
+}
+
+html.is-mobile-apk .mobile-brand-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #fff4f7;
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+}
+
+html.is-mobile-apk .mobile-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #53e29a;
+  box-shadow: 0 0 8px rgba(83, 226, 154, 0.8);
+}
+
+html.is-mobile-apk .mobile-status-dot.remote {
+  background: #62b6ff;
+  box-shadow: 0 0 8px rgba(98, 182, 255, 0.8);
+}
+
+html.is-mobile-apk .mobile-top-actions {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+html.is-mobile-apk .mobile-icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #fff3f6;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+}
+
+html.is-mobile-apk .mobile-icon-btn.active {
+  background: rgba(225, 75, 106, 0.5);
+  border-color: rgba(255, 185, 204, 0.72);
+}
+
+html.is-mobile-apk .mobile-quick-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: absolute;
+  top: calc(58px + var(--sat));
+  left: calc(12px + var(--sal));
+  right: calc(12px + var(--sar));
+  z-index: 24;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: rgba(18, 15, 24, 0.78);
+  border: 1px solid rgba(255, 214, 224, 0.18);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.34);
+}
+
+html.is-mobile-apk .mobile-quick-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.is-mobile-apk .mobile-quick-row::-webkit-scrollbar {
+  display: none;
+}
+
+html.is-mobile-apk .mobile-quick-row button {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f6eef9;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+html.is-mobile-apk .mobile-quick-row button.on {
+  background: rgba(225, 75, 106, 0.45);
+  border-color: rgba(255, 190, 208, 0.72);
+  color: #fff;
+}
+
+html.is-mobile-apk .dialogue-stack {
+  left: calc(12px + var(--sal)) !important;
+  right: calc(12px + var(--sar)) !important;
+  transform: none !important;
+  width: auto !important;
+  max-width: none !important;
+  bottom: calc(16px + var(--sab)) !important;
+  max-height: calc(var(--las-vv-height, 100dvh) - 138px - var(--sat) - var(--sab));
+  overflow-y: auto;
+}
+
+html.is-mobile-apk .dialogue-stack.above-chat {
+  bottom: calc(74px + var(--sab)) !important;
+}
+
+html.is-mobile-apk .dialogue-box {
+  border-radius: 18px !important;
+  padding: 12px 15px !important;
+  background: rgba(20, 16, 28, 0.84) !important;
+  border: 1px solid rgba(255, 196, 214, 0.28) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42) !important;
+}
+
+html.is-mobile-apk .dialogue-speaker {
+  color: var(--flandre-gold) !important;
+  font-size: 13px !important;
+}
+
+html.is-mobile-apk .dialogue-body {
+  font-size: 14.5px !important;
+  line-height: 1.55 !important;
+}
+
+html.is-mobile-apk .chat-bar {
+  left: calc(10px + var(--sal)) !important;
+  right: calc(10px + var(--sar)) !important;
+  bottom: calc(10px + var(--sab)) !important;
+  transform: none !important;
+  width: auto !important;
+  max-width: none !important;
+  padding: 6px 8px !important;
+  border-radius: 999px !important;
+  background: rgba(20, 17, 28, 0.82) !important;
+  border: 1px solid rgba(255, 206, 220, 0.22) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+  gap: 6px !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.44) !important;
+}
+
+html.is-mobile-apk .chat-bar .chat-input {
+  min-width: 0;
+  flex: 1;
+  font-size: 15px !important;
+  padding: 8px 10px !important;
+  background: transparent !important;
+  border: none !important;
+}
+
+html.is-mobile-apk .chat-bar .chat-vol,
+html.is-mobile-apk .chat-bar .chat-reset {
+  display: none !important;
+}
+
+html.is-mobile-apk .chat-bar .chat-mic {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+html.is-mobile-apk .chat-bar .chat-send,
+html.is-mobile-apk .chat-bar .chat-stop {
+  padding: 8px 14px !important;
+  border-radius: 999px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  background: linear-gradient(135deg, #e14b6a, #c73659) !important;
+  border: none !important;
+  color: #fff !important;
+  flex-shrink: 0;
+}
+
+html.is-mobile-apk .chat-bar .chat-error {
+  bottom: calc(100% + 10px) !important;
+  left: 4px !important;
+  right: 4px !important;
+  border-radius: 14px !important;
+}
+
+html.is-mobile-apk .las-modal-backdrop {
+  z-index: 80;
+  padding: 10px;
+}
+
+html.is-mobile-apk .las-modal-card {
+  width: 96vw !important;
+  max-width: 96vw !important;
+  max-height: calc(var(--las-vv-height, 100dvh) - 24px - var(--sat) - var(--sab)) !important;
+  border-radius: 20px !important;
+}
+
+html.is-mobile-apk .las-tour-kbd-hint {
+  display: none;
+}
+
+/* Soft keyboard open: keep chat bar above IME and prevent dialogue from overlapping topbar */
+html.is-mobile-apk.is-keyboard-open .chat-bar {
+  bottom: calc(6px + var(--las-kb-offset, 0px)) !important;
+}
+
+html.is-mobile-apk.is-keyboard-open .dialogue-stack.above-chat {
+  bottom: calc(64px + var(--las-kb-offset, 0px)) !important;
+  max-height: calc(var(--las-vv-height, 100dvh) - 122px - var(--sat)) !important;
+}
+
+/* Landscape compact bars on Android APK */
+@media (orientation: landscape) and (max-height: 520px) {
+  html.is-mobile-apk .mobile-topbar {
+    top: calc(6px + var(--sat));
+  }
+
+  html.is-mobile-apk .mobile-brand-pill {
+    padding: 5px 11px;
+    font-size: 12.5px;
+  }
+
+  html.is-mobile-apk .mobile-icon-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
+  }
+
+  html.is-mobile-apk .mobile-quick-tray {
+    top: calc(46px + var(--sat));
+    padding: 6px 8px;
+  }
+
+  html.is-mobile-apk .chat-bar {
+    bottom: calc(6px + var(--sab)) !important;
+    padding: 4px 7px !important;
+  }
+
+  html.is-mobile-apk .chat-bar .chat-input {
+    font-size: 14px !important;
+    padding: 5px 8px !important;
+  }
+
+  html.is-mobile-apk .chat-bar .chat-mic {
+    width: 32px;
+    height: 32px;
+  }
+
+  html.is-mobile-apk .chat-bar .chat-send,
+  html.is-mobile-apk .chat-bar .chat-stop {
+    padding: 6px 12px !important;
+    font-size: 12.5px !important;
+  }
+
+  html.is-mobile-apk .dialogue-stack.above-chat {
+    bottom: calc(56px + var(--sab)) !important;
+    max-height: calc(var(--las-vv-height, 100dvh) - 108px - var(--sat) - var(--sab));
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Mobile / Android APK Pomodoro Adaptation (Topbar Pill + Bottom Sheet + HUD)
+   ═══════════════════════════════════════════════════════════════════════════ */
+.pomo-mobile-pill {
+  height: 38px;
+  min-width: 38px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #fff3f6;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+.pomo-mobile-pill:active {
+  transform: scale(0.95);
+}
+.pomo-mobile-pill.phase-focus {
+  border-color: rgba(235, 92, 128, 0.68);
+  background: rgba(74, 22, 40, 0.88);
+  color: #ffe4ec;
+}
+.pomo-mobile-pill.phase-short-break,
+.pomo-mobile-pill.phase-long-break {
+  border-color: rgba(74, 214, 162, 0.62);
+  background: rgba(16, 48, 42, 0.88);
+  color: #d8fff0;
+}
+
+.mobile-topbar {
+  transition: opacity 0.26s ease, transform 0.26s ease;
+}
+.app.is-pomo-immersive .mobile-topbar {
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+}
+
+@media (max-width: 768px) {
+  .pomo-panel-layer,
+  .pomo-panel-layer.is-centered {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    left: 0;
+    transform: none;
+    z-index: 72;
+    background: rgba(8, 7, 12, 0.52);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    animation: las-fade-in 0.18s ease-out;
+  }
+
+  .pomo-popover {
+    width: 100%;
+    max-width: 520px;
+    max-height: 82dvh;
+    border-radius: 22px 22px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    border-top: 1px solid rgba(255, 210, 224, 0.24);
+    padding: 12px 16px calc(18px + var(--sab));
+    box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.55);
+    animation: las-sheet-up 0.22s cubic-bezier(0.2, 0.85, 0.25, 1);
+  }
+
+  .pomo-sheet-handle {
+    display: block;
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.24);
+    margin: 0 auto 2px;
+  }
+
+  .pomo-focus-hud {
+    top: calc(10px + var(--sat));
+    max-width: calc(100vw - 20px - var(--sal) - var(--sar));
+    padding: 5px 8px 7px 10px;
+    gap: 6px;
+  }
+  .pomo-hud-label {
+    display: none;
+  }
+  .pomo-hud-time {
+    font-size: 15px;
+  }
+}
+
+html.is-mobile-apk .pomo-panel-layer,
+html.is-mobile-apk .pomo-panel-layer.is-centered {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  left: 0;
+  transform: none;
+  z-index: 72;
+  background: rgba(8, 7, 12, 0.52);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: las-fade-in 0.18s ease-out;
+}
+html.is-mobile-apk .pomo-popover {
+  width: 100%;
+  max-width: 520px;
+  max-height: 82dvh;
+  border-radius: 22px 22px 0 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  border-top: 1px solid rgba(255, 210, 224, 0.24);
+  padding: 12px 16px calc(18px + var(--sab));
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.55);
+  animation: las-sheet-up 0.22s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+html.is-mobile-apk .pomo-sheet-handle {
+  display: block;
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  margin: 0 auto 2px;
+}

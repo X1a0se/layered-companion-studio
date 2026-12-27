@@ -5,9 +5,10 @@
 // Every open page performs the item, but only one of them (the "voice") makes the sound, so a preview and
 // an OBS page on the same PC do not echo. All work happens while pages poll; without a page nothing runs.
 import type { Plugin } from 'vite';
-import type { IncomingMessage } from 'node:http';
-import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { normalizeStudioPaths, type StudioPaths } from './paths';
 
 const STABLE = 600;          // ms a complete set must stay unchanged
 const WAIT_VOWELS = 3000;    // … when there is no .vowels.json (it may still be on its way)
@@ -16,6 +17,8 @@ const EXPIRE = 10 * 60_000;  // nobody could speak it for this long: stale chat 
 const PAGE_GONE = 10_000;    // a page not heard of for this long is closed
 const START_LIMIT = 15_000;  // from being chosen to the first sound
 const MAX_TRIES = 3;
+const ARCHIVE_MAX_ITEMS = 20;
+const ARCHIVE_MAX_AGE_MS = 24 * 60 * 60_000;
 
 export interface PageInfo { id: string; sound: boolean; visible: boolean; obs: boolean }
 type Kind = 'wav' | 'vowels' | 'cues';
@@ -49,6 +52,8 @@ export class TalkInbox {
 
   constructor(readonly dir: string, private readonly now: () => number = Date.now) {
     for (const d of ['inbox', 'done', 'failed']) mkdirSync(join(dir, d), { recursive: true });
+    this.pruneArchive('done');
+    this.pruneArchive('failed');
   }
 
   poll(p: PageInfo): TalkReply {
@@ -158,8 +163,44 @@ export class TalkInbox {
       for (const k of m.kinds) if (existsSync(this.path('inbox', name, k))) renameSync(this.path('inbox', name, k), this.path(m.to, name, k));
       writeFileSync(join(this.dir, m.to, `${name}.result.json`), JSON.stringify(m.result, null, 2));
       this.unmoved.delete(name);
+      this.pruneArchive(m.to);
     } catch { this.unmoved.set(name, m); }
     this.seen.delete(name);
+  }
+
+  /** Keeps only the latest ARCHIVE_MAX_ITEMS entries within ARCHIVE_MAX_AGE_MS in done/ or failed/. */
+  private pruneArchive(where: Outcome): void {
+    const dir = join(this.dir, where);
+    let files: string[];
+    try { files = readdirSync(dir); } catch { return; }
+
+    const groups = new Map<string, { files: string[]; mtimeMs: number }>();
+    for (const f of files) {
+      const m = /^(.+?)(?:\.vowels\.json|\.result\.json|\.wav|\.json)$/i.exec(f);
+      if (!m) continue;
+      const base = m[1];
+      const full = join(dir, f);
+      let mtimeMs = 0;
+      try { mtimeMs = statSync(full).mtimeMs; } catch { continue; }
+      const g = groups.get(base);
+      if (g) {
+        g.files.push(full);
+        if (mtimeMs > g.mtimeMs) g.mtimeMs = mtimeMs;
+      } else {
+        groups.set(base, { files: [full], mtimeMs });
+      }
+    }
+
+    const sorted = [...groups.values()].sort((a, b) => b.mtimeMs - a.mtimeMs);
+    const cutoff = this.now() - ARCHIVE_MAX_AGE_MS;
+    for (let i = 0; i < sorted.length; i++) {
+      const g = sorted[i];
+      if (i >= ARCHIVE_MAX_ITEMS || g.mtimeMs < cutoff) {
+        for (const full of g.files) {
+          try { unlinkSync(full); } catch { /* ignore locked or already removed */ }
+        }
+      }
+    }
   }
 }
 
@@ -180,8 +221,11 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
 }
 
 /** POST /__talk/<model>/poll, /report (pages only); GET /status, /file/<id>/<kind>. */
-export function talkPlugin(root: string): Plugin {
-  const models = join(root, 'models'), boxes = new Map<string, TalkInbox>();
+export function createTalkMiddleware(
+  rootOrPaths: string | StudioPaths,
+): (req: IncomingMessage, res: ServerResponse, next: () => void) => void {
+  const paths = normalizeStudioPaths(rootOrPaths);
+  const models = join(paths.dataRoot, 'models'), boxes = new Map<string, TalkInbox>();
   // LAS_TALK_ROOT: other place for the folders, so tests never touch the real inbox
   const box = (model: string): TalkInbox | null => {
     if (!boxes.has(model) && existsSync(join(models, model, 'spec', 'parts.json'))) {
@@ -189,32 +233,36 @@ export function talkPlugin(root: string): Plugin {
     }
     return boxes.get(model) ?? null;
   };
+  return (req, res, next) => {
+    const m = /^\/__talk\/([\w-]+)\/([\w/-]+)$/.exec((req.url ?? '').split('?')[0]);
+    if (!m) return next();
+    const json = (code: number, o: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(o)); };
+    void (async () => {
+      const b = box(m[1]), [what, id, kind] = m[2].split('/');
+      if (!b) return json(404, { error: 'no such model' });
+      if (req.method === 'GET' && what === 'status') return json(200, b.status());
+      if (req.method === 'GET' && what === 'file') {
+        const f = b.file(id, kind as Kind);
+        if (!f) return json(404, { error: 'not the current item' });
+        res.setHeader('Content-Type', kind === 'wav' ? 'audio/wav' : 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        return void createReadStream(f).on('error', e => res.destroy(e)).pipe(res);
+      }
+      // the header keeps other web sites from posting here (it needs a CORS preflight, which Vite refuses them)
+      if (req.method !== 'POST' || !req.headers['x-las-talk']) return json(405, { error: 'for the avatar page only' });
+      const q = await body(req), page = String(q.page);
+      if (what === 'poll') return json(200, b.poll({ id: page, sound: q.sound === true, visible: q.visible === true, obs: q.obs === true }));
+      if (what === 'report') { b.report(page, String(q.id), q.event as TalkEvent); return json(200, {}); }
+      return json(404, { error: 'unknown' });
+    })().catch(e => { if (!res.headersSent) json(400, { error: (e as Error).message }); });
+  };
+}
+
+export function talkPlugin(root: string): Plugin {
   return {
     name: 'las-talk',
     configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const m = /^\/__talk\/([\w-]+)\/([\w/-]+)$/.exec((req.url ?? '').split('?')[0]);
-        if (!m) return next();
-        const json = (code: number, o: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(o)); };
-        void (async () => {
-          const b = box(m[1]), [what, id, kind] = m[2].split('/');
-          if (!b) return json(404, { error: 'no such model' });
-          if (req.method === 'GET' && what === 'status') return json(200, b.status());
-          if (req.method === 'GET' && what === 'file') {
-            const f = b.file(id, kind as Kind);
-            if (!f) return json(404, { error: 'not the current item' });
-            res.setHeader('Content-Type', kind === 'wav' ? 'audio/wav' : 'application/json');
-            res.setHeader('Cache-Control', 'no-store');
-            return void createReadStream(f).on('error', e => res.destroy(e)).pipe(res);
-          }
-          // the header keeps other web sites from posting here (it needs a CORS preflight, which Vite refuses them)
-          if (req.method !== 'POST' || !req.headers['x-las-talk']) return json(405, { error: 'for the avatar page only' });
-          const q = await body(req), page = String(q.page);
-          if (what === 'poll') return json(200, b.poll({ id: page, sound: q.sound === true, visible: q.visible === true, obs: q.obs === true }));
-          if (what === 'report') { b.report(page, String(q.id), q.event as TalkEvent); return json(200, {}); }
-          return json(404, { error: 'unknown' });
-        })().catch(e => { if (!res.headersSent) json(400, { error: (e as Error).message }); });
-      });
+      server.middlewares.use(createTalkMiddleware(root));
     },
   };
 }

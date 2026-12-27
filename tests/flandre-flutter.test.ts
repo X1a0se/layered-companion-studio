@@ -23,7 +23,7 @@ describe.skipIf(!ready)('flandre flutter', () => {
   const wing = (p: Params, side: 'L' | 'R') => { ev.evaluate(p); const id = side === 'L' ? 'wing_left_rot' : 'wing_right_rot', x = side === 'L' ? 700 : 1780, a = ev.mapPoint(id, x, 700), b = ev.mapPoint(id, x + (side === 'L' ? -500 : 500), 700); return (Math.atan2(b[1] - a[1], Math.abs(b[0] - a[0])) * 180) / Math.PI; };
 
   it('is a clip of this rig that drives the wings and nothing else: three beats in 1.5–2 s, from rest to rest', () => {
-    const m = rig.motions!.flutter; expect(m.label).toBe('はねぱた'); expect(m.idle).toBeFalsy(); // = a button in the main row
+    const m = rig.motions!.flutter; expect(m.label).toBe('扑扇翅膀'); expect(m.idle).toBeFalsy(); // = a button in the main row
     expect(new MotionDriver(1).motions.flutter).toBeUndefined(); // not tenshi's
     expect(Object.keys(m.tracks)).toEqual(['wingFlap']); expect(m.duration).toBeGreaterThanOrEqual(1.5); expect(m.duration).toBeLessThanOrEqual(2);
     const k = m.tracks.wingFlap; expect(k[0]).toEqual([0, 0]); expect(k.at(-1)).toEqual([m.duration, 0]); expect(k.filter(([, v]) => v > 0.5)).toHaveLength(3);

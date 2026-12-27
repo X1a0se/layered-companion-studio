@@ -1,0 +1,29 @@
+{
+  "id": "flandre",
+  "name": "芙兰朵露",
+  "model": "flandre",
+  "port": 5183,
+  "urlQuery": "",
+  "window": {
+    "width": 980,
+    "height": 860
+  },
+  "profileDir": "las-avatar-flandre",
+  "tts": {
+    "voice": "zh-CN-XiaoyiNeural",
+    "rate": "+6%",
+    "pitch": "+8Hz",
+    "scale": 1.25
+  },
+  "memory": {
+    "consolidateEveryTurns": 6,
+    "autoRotateTurns": 24,
+    "autoRotateIdleHours": 6,
+    "idleConsolidateMinutes": 3,
+    "maxWorldEvents": 20,
+    "summaryModel": "Gemini Neon (Low)"
+  },
+  "antigravity": {
+    "model": "Gemini Hydrogen (Low)"
+  }
+}

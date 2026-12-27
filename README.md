@@ -1,152 +1,125 @@
-# Layered Avatar Studio
+<p align="center">
+  <strong>中文</strong> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a>
+</p>
 
-1枚の立ち絵を多層パーツに分離し、WebGL2 レンダラ・デフォーマ・揺れ物理・表情切替・連続口パク・待機モーション・OBS 透過出力までをローカル完結で動かすアバタースタジオです（Cubism Editor 不要）。
+# Layered Avatar Studio · AI 桌宠与多 Harness 语音陪聊平台
 
-本プロジェクトは [mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio)（MIT License, Copyright (c) 2026 Yuki Shindo）を土台として派生しています（詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照）。
+基于 [ushifuton/layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio)（MIT，派生自 [shinshin86/mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio)）深度增强的**本地多图层 Live2D 桌宠与 AI 语音互动工作室**（无需 Cubism Editor）。
 
-サンプルモデルとして **フランドール・スカーレット**（`models/flandre/`、GitHub Release の zip にて別枠配布）を想定しています。
-
-## 主な特徴
-
-- **多層 WebGL2 レンダラ & 自動リグ**: `parts.json` と切り詰め済みパーツ PNG からワープ／回転デフォーマ、キーフォーム補間、頭部回転キーフォーム（`turn_key`）、揺れ物理を自動構築。
-- **待機・ドラッグ・表情操作**: 呼吸・まばたき・視線・ポインター追従・プリセット表情＆モーションをブラウザ上でリアルタイムに制御。
-- **透過出力（OBS 対応）**: 背景抜き・操作パネル非表示の URL パラメータで、そのまま OBS のブラウザソースへ組み込み可能。
-- **喋る連携（ローカル環境向け）**: `models/<name>/talk/inbox` に音声（`.wav`）と母音タイムライン（`.vowels.json`）／表情キュー（`.json`）を置くことで、複数ページ間の重複再生を抑えつつ口パク・発声連動が可能。
-- **パーツ分離ツールキット**: Python + `uv` ベースの `toolkit/` と Gemini API 補助スクリプト `tools/gemini-gen.py` で独自モデルの制作にも対応。
+在保留 WebGL2 多层变形渲染、自动绑定、物理晃动、连续元音口型同步与 OBS 透明输出的基础上，新增了**多 Harness 统一适配层**、**纯粹桌宠 / 电脑助手双模式**、**可视化模型导入引导**、**应用内人设工坊**与**跨角色长期记忆系统**。
 
 ---
 
-## クイックスタート
+## 核心特性
 
-ローカル環境でリポジトリとモデル zip を組み合わせて動かす手順です（待機・表情操作・透過出力・喋る連携・独自モデルの編集までフル機能を利用できます）。
+- **多 Harness 开箱即用**：
+  - **主流 CLI Agent（自动探测）**：Antigravity (`agy`)、Claude Code (`claude`)、OpenAI Codex (`codex`)、Gemini CLI (`gemini`)
+  - **直连 OpenAI 兼容 API**：内置 DeepSeek、OpenAI、OpenRouter、硅基流动、Moonshot、Ollama（完全本地离线）、LM Studio 一键预设
+  - **自定义 CLI 命令适配器**：支持 OpenCode、Aider 或任意自研命令行工具
+- **双模式自由切换**：
+  - **🌸 纯粹桌宠陪聊模式（默认）**：模型输出自然台词与 `<las-cues>` 演出指令，由本地服务端统一驱动 `edge-tts` 语音、口型与表情动作，全 Harness 通用且无需开放电脑操作权限。
+  - **💻 电脑助手 / Agent 模式（CLI 专属）**：允许 CLI Agent 使用本机工具协助写代码、查资料或执行命令，同时以角色身份播报结果与演绎表情。
+- **醒目的模型导入与首次启动引导**：
+  - 首次启动无模型时自动展示欢迎引导页，告别报错白屏。
+  - 支持 **拖拽 `.zip` 模型包自动解压校验**、**带协议确认的一键下载官方芙兰示例模型**，以及内置 **「从单张立绘制作新模型」分步指南与提示词**。
+- **可视化「人设工坊」（Persona Studio）**：
+  - 跨 Harness 通用的 `characters/<id>.persona.md` 规范。
+  - 内置 **5 套预设人设模板**、**结构化引导表单**、**当前 AI 引擎一键生成/扩写人设**、**Markdown 原文精修**，并支持**现场试听语音与预览表情**。
+- **三层长期记忆与跨角色互相记忆**：
+  - 自动维护共享用户画像（`memory/shared/user-profile.md`）、跨角色公共见闻（`memory/shared/world-events.md`）与角色专属私密记忆（`memory/characters/<id>/memory.md`），由当前启用的 Harness 后台静默整理。
 
-> **AI エージェントでセットアップする場合**:
-> - 環境構築〜動作確認: [SETUP.md](SETUP.md)（Muse や Claude Code などの AI エージェントに読ませて一貫実行する用）
-> - 音声合成（Irodori-TTS）と喋る連携（Speech Inbox）: [VOICE.md](VOICE.md)（声の設計〜モデルに喋らせるまでの手順書）
+---
 
-### 動作要件
+## 3 步快速开始
 
-- **Node.js 22.17 以上**（必須）
-- **Python 3.10 以上 + `uv`**（独自モデル作成で `toolkit/` や `tools/gemini-gen.py` を使う場合のみ）
+### 环境要求
 
-### セットアップ手順
+- **Node.js 22.17+**（必需）
+- **Python 3.10+**（用于本地免费语音合成 `edge-tts` 与元音口型分析）
 
-1. リポジトリを取得して依存関係をインストールします。
+### 安装与启动
 
-```sh
-git clone https://github.com/ushifuton/layered-avatar-studio.git
+```bash
+# 1. 克隆仓库并安装前端依赖
+git clone https://github.com/X1a0se/layered-avatar-studio.git
 cd layered-avatar-studio
 npm install
+
+# 2. 一键初始化本地语音环境 (.venv-voice) 与目录结构
+npm run setup
+
+# 3. 一键启动桌宠窗口
+# Windows：双击 launch.bat（或运行 npm run launch）
+# macOS / Linux：./launch.sh（或运行 npm run launch）
 ```
 
-2. [GitHub Releases](https://github.com/ushifuton/layered-avatar-studio/releases/latest) からモデル配布 zip（`flandre-model.zip`）をダウンロードし、同梱の [MODEL_LICENSE.md](models/flandre/MODEL_LICENSE.md) を確認のうえ、リポジトリの `models/` 直下へ展開します（展開後に `models/flandre/parts/*.png` と `models/flandre/spec/parts.json` が揃う形）。
-
-3. ローカル開発サーバーを起動します。
-
-```sh
-npm run dev
-```
-
-起動時に `models/<name>/parts/*.png` が不透明範囲で自動パックされ、`models/<name>/build/` へ書き出されます（変更があったパーツのみ再生成）。ブラウザで次を開くとフランドールが表示されます。
-
-```text
-http://127.0.0.1:5183/?model=flandre
-```
-
-ローカル環境では `models/flandre/talk/inbox` を監視する **喋る連携（Speech Inbox）** も自動的に有効になります。
+> 也可以直接运行 `npm run dev` 后在浏览器打开 `http://127.0.0.1:5183/`。
 
 ---
 
-## OBS ブラウザソース用 URL
+## 首次使用引导
 
-背景を透過し、操作パネルを隠した配信用表示は URL パラメータで指定します。
+1. **导入模型**：
+   - 若尚未放入模型，页面会自动显示欢迎引导页（之后也可随时点击舞台左上角 **「📦 导入模型」**）。
+   - 推荐先在 **「一键下载示例模型（芙兰）」** 中阅读并同意 `MODEL_LICENSE.md` 后一键拉取体验，或直接将 `.zip` 模型包拖入上传区。
+2. **配置 AI 引擎（Harness）**：
+   - 点击左上角 **「⚡ AI 引擎」**，选择本机已自动探测到的 CLI Agent，或切到 **「直连 OpenAI 兼容 API」** 填入 DeepSeek / OpenAI / Ollama 配置，点击 **「🧪 测试连接」** 即可。
+   - 按需在顶部切换 **「纯粹桌宠陪聊模式」** 或 **「电脑助手 / Agent 模式」**。
+3. **定制角色人设与声线**：
+   - 点击左上角 **「🎭 人设工坊」**，可一键套用模板、填写引导表单，或输入一句话灵感让 AI 自动生成完整人设，点击 **「🔊 试听语音 & 预览表情」** 实时试听。
+
+---
+
+## 多 Harness 支持矩阵
+
+| Harness | 接入方式 | 纯粹桌宠模式 | 电脑助手 / Agent 模式 | 备注 |
+| --- | --- | :---: | :---: | --- |
+| **Antigravity (`agy`)** | 本机 CLI 自动探测 | ✅ | ✅ | 支持会话续接与多模型切换 |
+| **Claude Code (`claude`)** | 本机 CLI 自动探测 | ✅ | ✅ | 桌宠模式自动禁用工具保证安全 |
+| **Codex CLI (`codex`)** | 本机 CLI 自动探测 | ✅ | ✅ | 桌宠模式自动使用只读沙盒 |
+| **Gemini CLI (`gemini`)** | 本机 CLI 自动探测 | ✅ | ✅ | 支持多模型切换 |
+| **OpenAI 兼容 API** | HTTP 直连 | ✅ | — | 支持 DeepSeek / OpenAI / OpenRouter / 硅基流动 / Ollama / LM Studio |
+| **自定义 CLI** | 命令模板 | ✅ | ✅ | 支持 `stdin`、`{{prompt}}`、`{{model}}` |
+
+> **隐私与安全**：API Key 仅保存在本机 `config/harness.local.json`（已加入 `.gitignore`），个人对话记忆仅保存在本机 `memory/`（已加入 `.gitignore`），绝不上传至 Git。
+
+---
+
+## OBS 透明输出参数
 
 ```text
 http://127.0.0.1:5183/?model=flandre&bg=none&ui=0
 ```
 
-### 主な URL パラメータ
-
-| パラメータ | 値 | 内容 |
-|---|---|---|
-| `model` | `flandre` 等 | 表示するモデル名（`models/<name>/`） |
-| `bg` | `none` / `checker` / `gray` / `green` / `art` | 背景モード。OBS 透過表示は `none`（下地なし）。`art` はモデル付属の背景絵 |
-| `ui` | `0` | 操作パネルを非表示にし、キャンバスのみ表示（OBS 向け） |
-| `talk` | `0` | Speech Inbox による喋る連携を無効化（録画・キャプチャ検証向け） |
-| `sound` | `0` / `1` / 未指定 | `0`: 音声なし、`1`: 常に発声、未指定: サーバーが開いている 1 ページだけを発声させて二重再生を防止 |
+| 参数 | 说明 |
+| --- | --- |
+| `model` | 指定角色模型 ID（对应 `models/<id>/`） |
+| `bg` | `none`（OBS 透明底）/ `art`（模型自带背景）/ `checker` / `gray` / `green` |
+| `ui=0` | 隐藏所有操作面板与快捷工具栏（仅保留画面与可选字幕） |
+| `caption=0` | 隐藏底部对话框字幕 |
+| `chat=0` | 隐藏底部聊天输入框 |
 
 ---
 
-## コマンド一覧
+## 常用开发命令
 
-```sh
-npm run dev                             # 開発サーバー起動（フランドール表示は http://127.0.0.1:5183/?model=flandre）
-npm run pack-model -- models/flandre    # パーツ PNG を手動で不透明範囲へ切り詰めて build/ を生成
-npm run export-rig -- models/flandre    # リグ定義を models/flandre/rig.layered.json へ書き出し
-npm run typecheck                       # TypeScript 型チェック（tsc --noEmit）
-npm test                                # ユニットテスト実行（vitest）
-npm run build                           # 型チェック＋本番ビルド（dist/）
-```
-
-ツールキット（Python + `uv`）のテスト・実行方法は [toolkit/README.md](toolkit/README.md) および [tools/README.md](tools/README.md) を参照してください。
-
----
-
-## ディレクトリ構成
-
-```text
-layered-avatar-studio/
-├── README.md                 この文書
-├── SETUP.md                  AI エージェント向けセットアップ手順書（エージェントに読ませて環境構築する用）
-├── VOICE.md                  AI エージェント向け音声連携（talk）手順書（Irodori-TTS 声設計〜Speech Inbox）
-├── LICENSE                   ソースコード用ライセンス（MIT。モデルデータには適用外）
-├── THIRD_PARTY_NOTICES.md    移植元・サードパーティのライセンス表記
-├── docs/
-│   └── porting-plan.md       mesh-avatar-studio からの移植方針
-├── src/                      スタジオ本体（Vite + React + TypeScript）
-│   ├── engine/               WebGL2 多層レンダラ・デフォーマ・自動リグ・物理・口パク・待機モーション
-│   ├── editor/               プレビュー画面・メッシュ表示・調整 UI
-│   ├── live/                 Speech Inbox クライアント・配信連携
-│   └── server/               開発サーバープラグイン（モデル配信・自動パック・Speech Inbox）
-├── tests/                    エンジン・連携のテスト（vitest）
-├── tools/                    CLI 補助ツール（pack-model, export-rig, gemini-gen.py, open-flandre.cmd, voice/, README.md）
-├── toolkit/                  原画受け入れ・位置合わせ・マスク・検収ツールキット（Python + uv）
-├── vendor/                   外部モデル配置用プレースホルダ
-└── models/                   モデル配置ディレクトリ（画像本体は git 管理外・Release zip で配布）
-    └── flandre/
-        ├── MODEL_LICENSE.md  モデル専用の利用条件
-        ├── spec/             SPEC.md・parts.json・計測データ
-        ├── parts/            確定パーツ PNG（Release zip から配置）
-        └── build/            自動生成されるパック済み PNG（git 管理外）
+```bash
+npm run dev                            # 启动本地开发服务 (http://127.0.0.1:5183)
+npm run setup                          # 跨平台初始化 Python 语音环境 (.venv-voice)
+npm run launch                         # 跨平台一键启动独立桌宠窗口
+npm run pack-model -- models/<name>    # 手动打包模型部件 PNG
+npm run export-rig -- models/<name>    # 导出 rig.layered.json
+npm run typecheck                      # TypeScript 类型检查
+npm test                               # 运行 Vitest 单元测试
+npm run build                          # 生产构建检查
 ```
 
 ---
 
-## 独自モデルの作り方
+## 开源许可与致谢
 
-1. **仕様・パーツ構成の把握**: [models/flandre/spec/SPEC.md](models/flandre/spec/SPEC.md) でキャンバス規格・レイヤー構成・`parts.json` スキーマを確認します。
-2. **原画の受け入れ・位置合わせ・仕上げ**: [toolkit/README.md](toolkit/README.md) の手順に従い、`layered-toolkit`（Python + `uv`）で原画検査・ROI 切り出し・位置合わせ・検収を行います。
-3. **Gemini API によるパーツ画像生成（任意）**: [tools/README.md](tools/README.md) を参照してください。API キーは環境変数 `GEMINI_API_KEY` または `--key-file <パス>` で渡し、リポジトリへコミットしないでください。
-4. **動作確認**: 作成した `models/<your-model>/spec/parts.json` と `parts/*.png` を配置し、`npm run dev` → `http://127.0.0.1:5183/?model=<your-model>` で確認します。
-
----
-
-## ライセンスとクレジット
-
-### ソースコード（MIT License）
-
-本リポジトリのソースコードおよびドキュメントは **MIT License** の下で公開しています。詳細は [LICENSE](LICENSE) を参照してください。
-
-> **重要**: **MIT License はソースコードおよびドキュメントのみに適用され、モデルデータ（`models/` 配下の画像アセット、および GitHub Release で配布するモデル zip）には適用されません。**
-
-### モデルデータ（個別ライセンス）
-
-GitHub Release で配布するモデル zip には、モデル専用の利用条件ファイル（`MODEL_LICENSE.md`）を同梱しています。モデルデータを利用する際は、必ず対象モデルの `MODEL_LICENSE.md` に従ってください。
-
-- サンプルモデル（フランドール・スカーレット）の利用条件: [models/flandre/MODEL_LICENSE.md](models/flandre/MODEL_LICENSE.md)
-  - 原作クレジット: **東方Project（上海アリス幻樂団）**
-  - 東方Project 二次創作ガイドライン準拠・非商用・無断再配布禁止・AI 学習への転用禁止
-
-### サードパーティ・移植元
-
-本プロジェクトの一部設計および移植部品は [mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio)（MIT License, Copyright (c) 2026 Yuki Shindo）に基づいています。詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
+- 代码部分遵循 **MIT License**（详见 [LICENSE](LICENSE)）。
+- 本项目基于 [ushifuton/layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio) 派生构建，基础引擎来自 [shinshin86/mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio)，元音口型解析移植自 [rotejin/Keshin2D](https://github.com/rotejin/Keshin2D)。完整第三方声明详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **示例模型（芙兰朵露）未内置于本仓库或发行包中**：其部件图片、原画等资产适用独立条款 [MODEL_LICENSE.md](models/flandre/MODEL_LICENSE.md)（**禁止二次分发，含修改版**）。请通过应用内引导或前往[原作者官方 Releases](https://github.com/ushifuton/layered-avatar-studio/releases/latest) 自行下载 `flandre-model.zip` 后导入。
+  - 原作：东方 Project（上海アリス幻樂団） / 模型制作：Tenshi Hinanawi
+  - 仅限非商业个人使用、学习与个人非商用直播/视频；禁止商用、禁止二次分发、禁止用于 AI / 机器学习训练。

@@ -1,0 +1,25 @@
+{
+  "id": "your-character-id",
+  "name": "角色显示名称（用于对话框名牌）",
+  "model": "models目录下的模型文件夹名",
+  "port": 5183,
+  "urlQuery": "",
+  "window": {
+    "width": 980,
+    "height": 860
+  },
+  "profileDir": "las-avatar-your-character-id",
+  "tts": {
+    "voice": "zh-CN-XiaoyiNeural",
+    "rate": "+0%",
+    "pitch": "+0Hz",
+    "scale": 1.2
+  },
+  "memory": {
+    "consolidateEveryTurns": 6,
+    "autoRotateTurns": 24,
+    "autoRotateIdleHours": 6,
+    "idleConsolidateMinutes": 3,
+    "maxWorldEvents": 20
+  }
+}

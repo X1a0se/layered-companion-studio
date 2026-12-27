@@ -27,7 +27,7 @@ export const ADDITIVE_TRACKS: ReadonlySet<string> = new Set([
 export const MOTIONS: Readonly<Record<string, MotionClip>> = {
   nod: {
     id: 'nod',
-    label: 'うなずき',
+    label: '点头',
     duration: 1.65,
     interp: 'smooth',
     tracks: {
@@ -41,7 +41,7 @@ export const MOTIONS: Readonly<Record<string, MotionClip>> = {
   },
   tilt: {
     id: 'tilt',
-    label: '首かしげ',
+    label: '歪头',
     duration: 2.5,
     interp: 'smooth',
     tracks: {
@@ -58,7 +58,7 @@ export const MOTIONS: Readonly<Record<string, MotionClip>> = {
   },
   talk: {
     id: 'talk',
-    label: 'おしゃべり',
+    label: '说话',
     duration: 3.2,
     interp: 'smooth',
     tracks: {
@@ -81,7 +81,7 @@ export const MOTIONS: Readonly<Record<string, MotionClip>> = {
   },
   breeze: {
     id: 'breeze',
-    label: 'そよ風',
+    label: '微风',
     duration: 4.2,
     interp: 'smooth',
     tracks: {
@@ -96,7 +96,7 @@ export const MOTIONS: Readonly<Record<string, MotionClip>> = {
   },
   hop: {
     id: 'hop',
-    label: 'ぴょん',
+    label: '蹦跳',
     duration: 1.05,
     interp: 'smooth',
     tracks: {
@@ -119,7 +119,7 @@ export const MOTIONS: Readonly<Record<string, MotionClip>> = {
 export const IDLE_MOTIONS: Readonly<Record<string, MotionClip>> = {
   lookAround: {
     id: 'lookAround',
-    label: 'きょろきょろ',
+    label: '左顾右盼',
     duration: 4.8,
     idle: true,
     interp: 'smooth',
@@ -134,7 +134,7 @@ export const IDLE_MOTIONS: Readonly<Record<string, MotionClip>> = {
   },
   sway: {
     id: 'sway',
-    label: 'ゆらゆら',
+    label: '轻轻摇晃',
     duration: 5.6,
     idle: true,
     interp: 'smooth',
@@ -148,7 +148,7 @@ export const IDLE_MOTIONS: Readonly<Record<string, MotionClip>> = {
   },
   sigh: {
     id: 'sigh',
-    label: 'ひと息',
+    label: '轻叹',
     duration: 4.4,
     idle: true,
     interp: 'smooth',

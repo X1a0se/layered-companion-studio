@@ -10,6 +10,7 @@ import { parseRig, serializeRig } from '../src/engine/rig-io';
 
 const J = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
 const ready = existsSync('models/flandre/build/manifest.json');
+const tenshiReady = existsSync('models/tenshi/spec/parts.json') && existsSync('models/tenshi/build/manifest.json');
 
 describe.skipIf(!ready)('flandre trio', () => {
   const rig = ready ? buildAutoRig(J('models/flandre/spec/parts.json'), J('models/flandre/build/manifest.json')) : (null as never);
@@ -148,6 +149,8 @@ describe.skipIf(!ready)('flandre trio', () => {
     const text = serializeRig(rig);
     expect(parseRig(text).parts.find(p => p.id === 'face_gloom')!.blend).toBe('multiply');
     expect(() => parseRig(text.replace(/"blend":\s*"multiply"/, '"blend":"screen"'))).toThrow(/blend/);
-    expect(buildAutoRig(J('models/tenshi/spec/parts.json'), J('models/tenshi/build/manifest.json')).parts.some(p => 'blend' in p)).toBe(false);
+    if (tenshiReady) {
+      expect(buildAutoRig(J('models/tenshi/spec/parts.json'), J('models/tenshi/build/manifest.json')).parts.some(p => 'blend' in p)).toBe(false);
+    }
   });
 });

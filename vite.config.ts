@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { modelsPlugin } from './src/server/models';
 import { talkPlugin } from './src/server/talk-inbox';
+import { chatBridgePlugin } from './src/server/chat-bridge';
+import { personaPlugin } from './src/server/persona-store';
+import { studioSettingsPlugin } from './src/server/settings-store';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
@@ -14,8 +17,21 @@ export default defineConfig({
     // them per request, so nothing there needs a watcher.
     // tests/ is not served either (a copy written there crashed it the same way on 12/15).
     // public/ is served, but a picture copied there crashed it as well (12/24): restart the server after adding a file.
-    watch: { ignored: ['**/models/**', '**/public/**', '**/toolkit/**', '**/.venv/**', '**/tests/**', '**/backup/**'] },
+    watch: {
+      ignored: [
+        '**/models/**',
+        '**/public/**',
+        '**/toolkit/**',
+        '**/.venv/**',
+        '**/.venv-voice/**',
+        '**/tests/**',
+        '**/backup/**',
+        '**/memory/**',
+        '**/config/**',
+        '**/characters/**',
+      ],
+    },
   },
-  plugins: [react(), modelsPlugin(root), talkPlugin(root)],
+  plugins: [react(), modelsPlugin(root), talkPlugin(root), chatBridgePlugin(root), personaPlugin(root), studioSettingsPlugin(root)],
   test: { include: ['tests/**/*.test.ts'] },
 });

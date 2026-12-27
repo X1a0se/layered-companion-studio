@@ -55,8 +55,17 @@ export async function loadModel(
   let fileRaw: unknown = null;
   if (!opts?.forceAuto && opt === undefined) {
     const rigRes = await fetch(`${root}/rig.layered.json`, { cache: 'no-cache' });
-    if (rigRes.ok) fileRaw = await rigRes.json();
-    else if (rigRes.status !== 404) throw new Error(`rig.layered.json: ${rigRes.status}`);
+    if (rigRes.ok) {
+      const ct = (rigRes.headers.get('content-type') ?? '').toLowerCase();
+      if (!ct.includes('text/html')) {
+        const text = await rigRes.text();
+        if (text.trim().startsWith('{')) {
+          fileRaw = JSON.parse(text);
+        }
+      }
+    } else if (rigRes.status !== 404) {
+      throw new Error(`rig.layered.json: ${rigRes.status}`);
+    }
   }
   const { rig, rigSource, staleReport } = selectRig(fileRaw, spec, manifest, opt);
   if (staleReport) {

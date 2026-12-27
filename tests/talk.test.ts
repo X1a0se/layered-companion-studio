@@ -1,5 +1,5 @@
 // Speech inbox (12/23): server state machine, file formats, cues on the driver, and the served base picture.
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -53,7 +53,12 @@ describe('speech inbox', () => {
   });
 
   it('a copy of an old recording is new here (the copy keeps the times of its source)', () => {
-    copyFileSync('models/flandre/handoff/lipsync-test.wav', join(dir, 'inbox', 'a.wav')); expect(wait()!.name).toBe('a');
+    const src = join(dir, 'old-recording.wav');
+    writeFileSync(src, wav(128));
+    const oldTime = new Date(Date.now() - 2 * 60 * 60_000);
+    utimesSync(src, oldTime, oldTime);
+    copyFileSync(src, join(dir, 'inbox', 'a.wav'));
+    expect(wait()!.name).toBe('a');
   });
 
   it('waits for a set that is still arriving', () => {
@@ -103,6 +108,25 @@ describe('speech inbox', () => {
   it('only files of the current item can be read', () => {
     put('a'); const a = wait()!;
     expect(box.file(a.id, 'wav')).toBe(join(dir, 'inbox', 'a.wav')); expect(box.file(a.id, 'cues')).toBeNull(); expect(box.file('x', 'wav')).toBeNull();
+  });
+
+  it('prunes done/ and failed/ to keep at most 20 recent items on startup and completion', () => {
+    const baseMs = Date.now() - 60_000;
+    for (let i = 1; i <= 25; i++) {
+      const name = `old-${String(i).padStart(2, '0')}`;
+      const ts = new Date(baseMs + i * 1000);
+      for (const ext of ['.wav', '.json', '.result.json']) {
+        const f = join(dir, 'done', `${name}${ext}`);
+        writeFileSync(f, ext === '.wav' ? wav() : '{}');
+        utimesSync(f, ts, ts);
+      }
+    }
+    const freshBox = new TalkInbox(dir, () => t);
+    void freshBox;
+    const remainingDone = ls('done').filter(f => f.endsWith('.result.json'));
+    expect(remainingDone).toHaveLength(20);
+    expect(remainingDone[0]).toBe('old-06.result.json');
+    expect(remainingDone.at(-1)).toBe('old-25.result.json');
   });
 });
 

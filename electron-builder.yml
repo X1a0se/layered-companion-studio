@@ -1,0 +1,52 @@
+appId: com.layered-avatar-studio.studio
+productName: LayeredAvatarStudio
+copyright: Original project by ushifuton (https://github.com/ushifuton/layered-avatar-studio)
+directories:
+  output: release
+asar: true
+asarUnpack:
+  - "node_modules/mpg123-decoder/**"
+files:
+  - "dist/**/*"
+  - "dist-electron/**/*"
+  - "package.json"
+  - "!src/**"
+  - "!tests/**"
+  - "!toolkit/**"
+  - "!tools/**"
+  - "!.venv/**"
+  - "!.venv-voice/**"
+  - "!models/**"
+  - "!memory/**"
+  - "!config/**"
+  - "!characters/**"
+  - "!scripts/**"
+  - "!launchers/**"
+  - "!docs/**"
+  - "!release/**"
+  - "!_release/**"
+extraResources:
+  - from: "electron/icon.png"
+    to: "icon.png"
+  - from: "docs/NanoBanana3-立绘拆分指南与提示词.md"
+    to: "docs/NanoBanana3-立绘拆分指南与提示词.md"
+  - from: "models/flandre/MODEL_LICENSE.md"
+    to: "docs/MODEL_LICENSE.md"
+  - from: "characters/templates"
+    to: "characters/templates"
+  - from: "characters/flandre.json"
+    to: "seed/characters/flandre.json"
+  - from: "characters/flandre.persona.md"
+    to: "seed/characters/flandre.persona.md"
+  - from: "characters/_template.json"
+    to: "seed/characters/_template.json"
+win:
+  icon: electron/icon.png
+  target:
+    - target: dir
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+afterPack: scripts/after-pack.mjs

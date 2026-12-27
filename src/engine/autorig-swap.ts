@@ -131,7 +131,7 @@ const mirrored = (c: MotionClip, id: string, label: string): MotionClip => ({
  * a tilt is head + body. The face keeps looking at the viewer: no yaw in the tilts, eyes held against the shake.
  */
 const TILT: MotionClip = {
-  id: 'tilt', label: '首かしげ 右', duration: 2.6, interp: 'smooth',
+  id: 'tilt', label: '右歪头', duration: 2.6, interp: 'smooth',
   tracks: {
     angleZ: [[0, 0], [0.6, 13.5], [1.75, 12.5], [2.6, 0]],
     angleY: [[0, 0], [0.6, 3], [1.75, 2.5], [2.6, 0]],
@@ -140,7 +140,7 @@ const TILT: MotionClip = {
   },
 };
 const LEAN: MotionClip = {
-  id: 'lean', label: '体かたむけ 右', duration: 3.6, interp: 'smooth',
+  id: 'lean', label: '向右倾身', duration: 3.6, interp: 'smooth',
   tracks: {
     bodyAngleZ: [[0, 0], [1.05, 7.5], [2.3, 7], [3.6, 0]],
     angleZ: [[0, 0], [0.9, -6], [2.2, -5], [3.5, 0]],
@@ -149,7 +149,7 @@ const LEAN: MotionClip = {
 };
 /** Rocking from side to side, clearly larger than the constant one of the idle; the head swings a little after the body. */
 const YURA: MotionClip = {
-  id: 'yura', label: '大きくゆらゆら', duration: 5.4, interp: 'smooth',
+  id: 'yura', label: '大幅摇晃', duration: 5.4, interp: 'smooth',
   tracks: {
     bodyAngleZ: [[0, 0], [0.95, 5], [2.45, -5.2], [3.95, 4.4], [5.4, 0]],
     angleZ: [[0, 0], [1.15, 5], [2.65, -5], [4.15, 4], [5.4, 0]],
@@ -158,12 +158,12 @@ const YURA: MotionClip = {
 };
 /** Happy flutter without a jump (owner, 12/23): three beats of the wings, about two a second. The wings alone. */
 const FLUTTER: MotionClip = {
-  id: 'flutter', label: 'はねぱた', duration: 1.8, interp: 'smooth',
+  id: 'flutter', label: '扑扇翅膀', duration: 1.8, interp: 'smooth',
   tracks: { wingFlap: [[0, 0], [0.24, 1], [0.48, -0.65], [0.74, 1], [0.98, -0.65], [1.24, 0.9], [1.5, -0.35], [1.8, 0]] },
 };
 const SWAP_MOTIONS: Record<string, MotionClip> = {
   nod: {
-    id: 'nod', label: 'うなずき', duration: 1.7, interp: 'smooth',
+    id: 'nod', label: '点头', duration: 1.7, interp: 'smooth',
     tracks: {
       ...ALL_MOTIONS.nod.tracks,
       angleY: [[0, 0], [0.3, -18], [0.62, 4], [0.96, -13], [1.3, 2], [1.7, 0]],
@@ -172,19 +172,19 @@ const SWAP_MOTIONS: Record<string, MotionClip> = {
     },
   },
   nodSmall: {
-    id: 'nodSmall', label: '小さくうなずき', duration: 1.3, interp: 'smooth',
+    id: 'nodSmall', label: '轻点头', duration: 1.3, interp: 'smooth',
     tracks: { angleY: [[0, 0], [0.34, -12], [0.72, 2], [1.3, 0]], bodyAngleY: [[0, 0], [0.38, -2.5], [0.8, 0.5], [1.3, 0]] },
   },
   shake: {
-    id: 'shake', label: '小さく首ふり', duration: 1.9, interp: 'smooth',
+    id: 'shake', label: '轻轻摇头', duration: 1.9, interp: 'smooth',
     tracks: {
       angleX: [[0, 0], [0.26, -5.5], [0.62, 6], [0.98, -5], [1.34, 3], [1.9, 0]],
       angleZ: [[0, 0], [0.28, -2], [0.64, 2], [1, -1.6], [1.36, 1], [1.9, 0]],
       gazeX: [[0, 0], [0.26, 0.3], [0.62, -0.3], [0.98, 0.25], [1.34, -0.15], [1.9, 0]],
     },
   },
-  tilt: TILT, tiltL: mirrored(TILT, 'tiltL', '首かしげ 左'),
-  lean: LEAN, leanL: mirrored(LEAN, 'leanL', '体かたむけ 左'),
+  tilt: TILT, tiltL: mirrored(TILT, 'tiltL', '左歪头'),
+  lean: LEAN, leanL: mirrored(LEAN, 'leanL', '向左倾身'),
   yura: YURA,
   flutter: FLUTTER,
 };
@@ -837,23 +837,23 @@ export function buildSwapRig(spec: PartsSpec, man: PackedManifest, opt: AutoRigO
     version: 1, model: man.model, canvas: man.canvas, deformers, parts, ghosts: [], notes, paramLimits,
     ...(smileEyes && smileMouth ? {
       expressions: {
-        smile: { label: '笑顔', p: { eyeSmile: 1, mouthForm: -1 } },
-        ...(worriedBrows ? { worried: { label: 'ハの字眉', p: { 'exp:worried': 1 } } } : {}),
-        ...(jitoEyes ? { jito: { label: 'ジト目', p: { 'exp:jito': 1 } } } : {}),
-        ...(worriedBrows && jitoEyes ? { jito_worried: { label: '呆れ（ジト目＋ハの字眉）', p: { 'exp:jito': 1, 'exp:worried': 1 } } } : {}),
-        ...(tearyEyes ? { teary: { label: '涙目', p: { 'exp:teary': 1 } } } : {}),
-        ...(tearyEyes && worriedBrows ? { teary_worried: { label: '涙目＋ハの字眉', p: { 'exp:teary': 1, 'exp:worried': 1 } } } : {}),
+        smile: { label: '微笑', p: { eyeSmile: 1, mouthForm: -1 } },
+        ...(worriedBrows ? { worried: { label: '八字眉', p: { 'exp:worried': 1 } } } : {}),
+        ...(jitoEyes ? { jito: { label: '半眯眼', p: { 'exp:jito': 1 } } } : {}),
+        ...(worriedBrows && jitoEyes ? { jito_worried: { label: '无语（半眯眼+八字眉）', p: { 'exp:jito': 1, 'exp:worried': 1 } } } : {}),
+        ...(tearyEyes ? { teary: { label: '泪眼', p: { 'exp:teary': 1 } } } : {}),
+        ...(tearyEyes && worriedBrows ? { teary_worried: { label: '泪眼+八字眉', p: { 'exp:teary': 1, 'exp:worried': 1 } } } : {}),
         ...(mouths.length === 2 && angryBrows ? {
-          flat: { label: 'への字口', p: { 'exp:flat': 1 } },
-          angry: { label: '怒り', p: { 'exp:flat': 1, 'exp:angry': 1 } },
-          jito_angry: { label: '怒り（ジト目）', p: { 'exp:flat': 1, 'exp:angry': 1, 'exp:jito': 1 } },
-          smirk: { label: 'ニヤリ', p: { 'exp:smirk': 1 } },
+          flat: { label: '撇嘴', p: { 'exp:flat': 1 } },
+          angry: { label: '生气', p: { 'exp:flat': 1, 'exp:angry': 1 } },
+          jito_angry: { label: '生气（半眯眼）', p: { 'exp:flat': 1, 'exp:angry': 1, 'exp:jito': 1 } },
+          smirk: { label: '坏笑', p: { 'exp:smirk': 1 } },
         } : {}),
-        ...(voidEyes ? { void: { label: '虚無目', p: { 'exp:void': 1 } } } : {}),
-        ...(has('face_gloom') && mouths.length === 2 && worriedBrows ? { gloom: { label: '青ざめ', p: { 'exp:gloom': 1, 'exp:worried': 1, 'exp:flat': 1 } } } : {}),
-        ...(has('face_gloom') && voidEyes ? { dark: { label: '闇（影＋虚無目）', p: { 'exp:gloom': 1, 'exp:void': 1 } } } : {}),
-        brow_up: { label: '眉上げ', p: { browY: 1 } },
-        brow_down: { label: '眉下げ', p: { browY: -1 } },
+        ...(voidEyes ? { void: { label: '空洞眼', p: { 'exp:void': 1 } } } : {}),
+        ...(has('face_gloom') && mouths.length === 2 && worriedBrows ? { gloom: { label: '阴沉发青', p: { 'exp:gloom': 1, 'exp:worried': 1, 'exp:flat': 1 } } } : {}),
+        ...(has('face_gloom') && voidEyes ? { dark: { label: '黑化（阴影+空洞眼）', p: { 'exp:gloom': 1, 'exp:void': 1 } } } : {}),
+        brow_up: { label: '挑眉', p: { browY: 1 } },
+        brow_down: { label: '压眉', p: { browY: -1 } },
         ...SHARED_EXPRESSIONS,
         // this mouth grows steadily with mouthOpen: 0.85 draws the 86 % open mouth that 0.6 gave before (lipsync, 12/22)
         surprise: { ...EXPRESSIONS.surprise, p: { ...EXPRESSIONS.surprise.p, mouthOpen: 0.85 } },

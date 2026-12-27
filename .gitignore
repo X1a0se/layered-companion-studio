@@ -1,5 +1,9 @@
 node_modules/
 dist/
+dist-electron/
+release/
+release-clean/
+release-clean-v2/
 .vite/
 .venv/
 __pycache__/
@@ -40,3 +44,16 @@ toolkit/.pytest_cache/
 
 # Release zip staging (distributed via GitHub Releases, not committed to git)
 _release/
+*.apk
+*.keystore
+*.keystore.bak
+android/app/src/main/assets/public/models/
+public/backgrounds/flandre-room.*
+
+# Local voice virtualenv, local harness secrets (API keys), local UI settings, personal long-term memory, and logs
+.venv-voice/
+config/harness.local.json
+config/studio-settings.local.json
+memory/shared/*.md
+memory/characters/
+*.log

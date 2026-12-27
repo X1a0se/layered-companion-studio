@@ -16,6 +16,7 @@ vi.setConfig({ testTimeout: 20_000 }); // the longest ones step many minutes of 
 
 const SPEC = 'models/flandre/spec/parts.json', MAN = 'models/flandre/build/manifest.json';
 const ready = existsSync(SPEC) && existsSync(MAN);
+const tenshiReady = existsSync('models/tenshi/spec/parts.json') && existsSync('models/tenshi/build/manifest.json');
 
 describe.skipIf(!ready)('flandre swap rig', () => {
   const spec = ready ? JSON.parse(readFileSync(SPEC, 'utf8')) as PartsSpec : null!;
@@ -259,7 +260,7 @@ describe.skipIf(!ready)('flandre swap rig', () => {
       expect(lo).toBeLessThan(0.6 * rig.paramLimits!.angleY[0]); // reaches well into the downward range
     });
 
-    it('tenshi has no limits (its driver path is unchanged)', () => {
+    it.skipIf(!tenshiReady)('tenshi has no limits (its driver path is unchanged)', () => {
       const t = buildAutoRig(JSON.parse(readFileSync('models/tenshi/spec/parts.json', 'utf8')), JSON.parse(readFileSync('models/tenshi/build/manifest.json', 'utf8')));
       expect(t.paramLimits).toBeUndefined();
     });
@@ -671,8 +672,10 @@ describe.skipIf(!ready)('flandre swap rig', () => {
       const out = parseRig(serializeRig(createPortableRig(rig)));
       expect(out.idle).toEqual(rig.idle); expect(rig.idle).toBeDefined();
       expect(() => validateRig({ ...createPortableRig(rig), idle: { rest: [5, 2] } })).toThrow(/idle/);
-      const t = buildAutoRig(JSON.parse(readFileSync('models/tenshi/spec/parts.json', 'utf8')), JSON.parse(readFileSync('models/tenshi/build/manifest.json', 'utf8')));
-      expect(t.idle).toBeUndefined();
+      if (tenshiReady) {
+        const t = buildAutoRig(JSON.parse(readFileSync('models/tenshi/spec/parts.json', 'utf8')), JSON.parse(readFileSync('models/tenshi/build/manifest.json', 'utf8')));
+        expect(t.idle).toBeUndefined();
+      }
     });
   });
 

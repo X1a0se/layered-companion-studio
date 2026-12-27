@@ -22,7 +22,7 @@ describe.skipIf(!ready)('6-A stale rig guard', () => {
     const ev = new RigEvaluator(rig);
     return ev.evaluate(defaultParams()).map(f => [f.part.id, Array.from(f.positions), f.opacity]);
   };
-  const autoRest = rest(buildAutoRig(spec, man));
+  const autoRest = ready ? rest(buildAutoRig(spec, man)) : [];
 
   it('no file: auto rig, no stale report, same rest pose', () => {
     const r = selectRig(null, spec, man);

@@ -53,13 +53,13 @@ const sstep = (a: number, b: number, x: number) => {
 };
 
 export const EXPRESSIONS: Record<string, ExpressionPreset> = {
-  smug: { label: 'ドヤ（基準）', p: { browForm: -0.2 } },
-  pout: { label: 'ムッ', p: { browForm: -0.8, mouthForm: 0.6, blush: 0.3, 'exp:pout': 1 } },
-  shy: { label: '照れ', p: { blush: 1, gazeX: 0.7, browForm: 0.4 } },
-  surprise: { label: '驚き', p: { eyeLOpen: 1.25, eyeROpen: 1.25, mouthOpen: 0.6, browY: 0.8, 'exp:surprise': 1 } },
-  sad: { label: '悲しみ', p: { browForm: 0.9, eyeLOpen: 0.7, eyeROpen: 0.7, mouthForm: 0.45 } },
-  wink: { label: 'ウィンク', p: { eyeLOpen: 0, eyeLSmile: 1, blush: 0.3, mouthForm: -0.35 } },
-  sleepy: { label: 'おやすみ', p: { eyeLOpen: 0, eyeROpen: 0, browY: -0.2 } },
+  smug: { label: '得意（默认）', p: { browForm: -0.2 } },
+  pout: { label: '鼓嘴', p: { browForm: -0.8, mouthForm: 0.6, blush: 0.3, 'exp:pout': 1 } },
+  shy: { label: '害羞', p: { blush: 1, gazeX: 0.7, browForm: 0.4 } },
+  surprise: { label: '惊讶', p: { eyeLOpen: 1.25, eyeROpen: 1.25, mouthOpen: 0.6, browY: 0.8, 'exp:surprise': 1 } },
+  sad: { label: '难过', p: { browForm: 0.9, eyeLOpen: 0.7, eyeROpen: 0.7, mouthForm: 0.45 } },
+  wink: { label: '眨眼（Wink）', p: { eyeLOpen: 0, eyeLSmile: 1, blush: 0.3, mouthForm: -0.35 } },
+  sleepy: { label: '闭眼休息', p: { eyeLOpen: 0, eyeROpen: 0, browY: -0.2 } },
 };
 
 function cloneChains(chains: readonly ChainConfig[]): ChainConfig[] {
@@ -169,6 +169,10 @@ export class MotionDriver {
   private gaze = { x: 0, y: 0, tx: 0, ty: 0, next: 0.8 };
   private pointer: { nx: number; ny: number; dragging: boolean } | null = null;
   private wasSteered = false; // the pointer was there in the last step
+  private headpat: { intensity: number; rubX: number; press: number } | null = null;
+  private headpatPulse = 0;
+  private headpatPulseRubX = 0;
+  private headpatBliss = 0;
   // Pointer-follow springs (5-agy-handoff.md §3: 2–3 Hz natural frequency, ~0.7 damping ratio).
   private readonly ptrSprings = {
     angleX: makeSpring(2.4, 0.70),
@@ -177,6 +181,12 @@ export class MotionDriver {
     bodyAngleX: makeSpring(1.8, 0.80),
     gazeX: makeSpring(3.0, 0.72),
     gazeY: makeSpring(3.0, 0.72),
+  };
+  // Headpat spring dynamics: slightly bouncy rubX drives hair/hat/wing pendulums naturally.
+  private readonly patSprings = {
+    intensity: makeSpring(3.2, 0.85),
+    rubX: makeSpring(3.4, 0.62),
+    press: makeSpring(3.0, 0.72),
   };
   // Hand-over between the idle motion and the pointer (0 idle … 1 pointer). Switching in one frame made
   // the head jump by up to 85 % of its idle offset. Only eased for rigs with paramLimits (flandre):
@@ -235,7 +245,11 @@ export class MotionDriver {
     this.doubleBlink = false;
     this.gaze = { x: 0, y: 0, tx: 0, ty: 0, next: 0.8 };
     this.pointer = null; this.wasSteered = false;
-    for (const s of [...Object.values(this.ptrSprings), ...Object.values(this.handOver)]) { s.x = 0; s.v = 0; }
+    this.headpat = null;
+    this.headpatPulse = 0;
+    this.headpatPulseRubX = 0;
+    this.headpatBliss = 0;
+    for (const s of [...Object.values(this.ptrSprings), ...Object.values(this.patSprings), ...Object.values(this.handOver)]) { s.x = 0; s.v = 0; }
     this.play = null;
     this.voice = null;
     this.voiceW = 0;
@@ -265,6 +279,46 @@ export class MotionDriver {
   /** Clears the active pointer so gaze/head smoothly spring back to neutral/idle. */
   clearPointer(): void {
     this.pointer = null;
+  }
+
+  /**
+   * Drives live headpat feedback (head nuzzle, gentle downward cushion, happy squint, blush, wing flutter).
+   * @param intensity Active petting strength in [0, 1]. Passing <= 0 clears headpat.
+   * @param rubX Horizontal petting direction/offset in [-1, 1] (+ = right).
+   * @param press Gentle downward cushion pressure in [0, 1].
+   */
+  setHeadpat(intensity: number, rubX: number, press = 0.45): void {
+    const cleanI = clamp(Number.isFinite(intensity) ? intensity : 0, 0, 1);
+    if (cleanI <= 0) {
+      this.headpat = null;
+      return;
+    }
+    this.headpat = {
+      intensity: cleanI,
+      rubX: clamp(Number.isFinite(rubX) ? rubX : 0, -1, 1),
+      press: clamp(Number.isFinite(press) ? press : 0.45, 0, 1),
+    };
+  }
+
+  /** Ends active petting; springs and bliss afterglow relax smoothly back to neutral. */
+  clearHeadpat(): void {
+    this.headpat = null;
+  }
+
+  /** Triggers a short playful pat bounce (e.g. single click/tap on top of the head). */
+  triggerHeadpatPulse(rubX = 0): void {
+    this.headpatPulse = 0.55;
+    this.headpatPulseRubX = clamp(Number.isFinite(rubX) ? rubX : 0, -1, 1);
+  }
+
+  /** True while headpat or its spring/bliss afterglow is active. */
+  get headpatActive(): boolean {
+    return (
+      this.headpat !== null ||
+      this.headpatPulse > 0 ||
+      this.patSprings.intensity.x > 0.02 ||
+      this.headpatBliss > 0.02
+    );
   }
 
   private newCalm(cfg: IdleConfig): CalmIdle {
@@ -373,6 +427,36 @@ export class MotionDriver {
     const dragW = eased ? stepSpring(this.handOver.drag, dragging ? 1 : 0, dt) : dragging ? 1 : 0;
     const gazeW = eased ? stepSpring(this.handOver.gaze, steered ? 1 : 0, dt) : steered ? 1 : 0;
 
+    // Headpat spring evaluation (before calm-idle so petting holds idle faces cleanly).
+    let patI = 0;
+    let patRubX = 0;
+    let patPress = 0;
+    if (pointerEnabled) {
+      let pulseEnv = 0;
+      if (this.headpatPulse > 0) {
+        this.headpatPulse = Math.max(0, this.headpatPulse - dt);
+        pulseEnv = Math.sin((this.headpatPulse / 0.55) * Math.PI);
+      }
+      const targetI = Math.max(this.headpat?.intensity ?? 0, pulseEnv * 0.85);
+      const targetRubX = this.headpat ? this.headpat.rubX : this.headpatPulseRubX * pulseEnv * 0.7;
+      const targetPress = Math.max(this.headpat?.press ?? 0, pulseEnv * 0.75);
+
+      patI = clamp(stepSpring(this.patSprings.intensity, targetI, dt), 0, 1.2);
+      patRubX = clamp(stepSpring(this.patSprings.rubX, targetRubX, dt), -1.4, 1.4);
+      patPress = clamp(stepSpring(this.patSprings.press, targetPress, dt), 0, 1.2);
+
+      if (targetI > 0.05) {
+        this.headpatBliss = clamp(this.headpatBliss + dt * 0.85 * targetI, 0, 1);
+      } else if (this.headpatBliss > 0) {
+        this.headpatBliss = Math.max(0, this.headpatBliss - dt * 0.55);
+      }
+    } else {
+      this.headpatPulse = 0;
+      this.headpatBliss = 0;
+      for (const s of Object.values(this.patSprings)) { s.x = 0; s.v = 0; }
+    }
+    const patEngaged = patI > 0.01 || this.headpatBliss > 0.01;
+
     if (tg.breath) {
       p.breath = 0.5 - 0.5 * Math.cos((2 * Math.PI * t) / 3.8);
       p.bodyAngleZ = 1.4 * Math.sin((2 * Math.PI * t) / 7.7) + 0.6 * fbm(t * 0.21, 3);
@@ -395,8 +479,8 @@ export class MotionDriver {
       this.wasSteered = steered;
       const moved = this.play !== null || set('angleX', 'angleY', 'angleZ', 'gazeX', 'gazeY');
       calm.step(t, dt, {
-        held: steered || moved,
-        faceTaken: moved || arrives || dragging || !tg.gaze || cue !== undefined || this.expression !== null || set('eyeSmile', 'eyeLSmile', 'eyeRSmile', 'eyeLOpen', 'eyeROpen', 'mouthForm', 'mouthOpen', 'browY', 'browAngle', 'browForm', 'exp:jito', 'exp:worried', 'exp:angry', 'exp:flat', 'exp:smirk', 'exp:void', 'exp:gloom', 'exp:teary'),
+        held: steered || moved || patEngaged,
+        faceTaken: moved || arrives || dragging || patEngaged || !tg.gaze || cue !== undefined || this.expression !== null || set('eyeSmile', 'eyeLSmile', 'eyeRSmile', 'eyeLOpen', 'eyeROpen', 'mouthForm', 'mouthOpen', 'browY', 'browAngle', 'browForm', 'exp:jito', 'exp:worried', 'exp:angry', 'exp:flat', 'exp:smirk', 'exp:void', 'exp:gloom', 'exp:teary'),
         blinking: this.blinkPhase >= 0,
         speaking: vc !== null,
       });
@@ -464,6 +548,21 @@ export class MotionDriver {
       p.gazeY += stepSpring(this.ptrSprings.gazeY, tGy, dt);
     } else {
       for (const s of Object.values(this.ptrSprings)) { s.x = 0; s.v = 0; }
+    }
+
+    // Headpat pose & wing feedback (feeds into paramLimits and PhysicsRig for bouncy hair/hat/wings).
+    if (patI > 1e-4 || this.headpatBliss > 1e-4) {
+      const wobble = Math.sin(t * 5.4) * patI;
+      const nod = Math.sin(t * 6.2 + 0.6) * patI;
+      p.angleZ += patRubX * 13 + wobble * 2.2;
+      p.angleX += patRubX * 10;
+      p.angleY += -patPress * 10 - patI * 3.5 + nod * 1.6;
+      p.bodyAngleZ += patRubX * 2.8;
+      p.bodyAngleY += -patPress * 2.2;
+      p.bodyY += -patPress * 12;
+      p.gazeY += 0.24 * patI;
+      p.wingFlap += Math.sin(t * 8.2) * 0.42 * patI + 0.14 * this.headpatBliss;
+      p.wingGlow += 0.35 * this.headpatBliss;
     }
 
     // Optional autonomous idle motion variations (seeded PRNG).
@@ -540,6 +639,21 @@ export class MotionDriver {
           p[k] = Math.max(p[k] ?? 0, v * mw);
         }
       }
+    }
+
+    // Headpat facial reaction: gentle happy squint, blush, soft smile (yields mouth to voice when speaking).
+    const patFace = clamp(Math.max(patI * 0.85, this.headpatBliss), 0, 1);
+    if (patFace > 1e-3) {
+      p.eyeLSmile = Math.max(p.eyeLSmile ?? 0, patFace * 0.95);
+      p.eyeRSmile = Math.max(p.eyeRSmile ?? 0, patFace * 0.95);
+      const targetEye = 1 - patFace * 0.68;
+      p.eyeLOpen = Math.min(p.eyeLOpen, targetEye);
+      p.eyeROpen = Math.min(p.eyeROpen, targetEye);
+      p.blush = Math.max(p.blush ?? 0, Math.max(patI * 0.55, this.headpatBliss * 0.85));
+      if (!this.voice) {
+        p.mouthForm = (p.mouthForm ?? 0) + (-0.45 - (p.mouthForm ?? 0)) * patFace * 0.85;
+      }
+      p.browY = (p.browY ?? 0) + 0.18 * patFace;
     }
 
     // Lip sync: while a voice plays it owns the whole mouth (also in its pauses), whatever the expression, the
