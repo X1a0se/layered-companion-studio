@@ -2,7 +2,7 @@
   <strong>中文</strong> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a>
 </p>
 
-# Layered Avatar Studio · AI 桌宠与多 Harness 语音陪聊平台
+# Layered Companion Studio · AI 桌宠与多 Harness 语音陪聊平台
 
 基于 [ushifuton/layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio)（MIT，派生自 [shinshin86/mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio)）深度增强的**本地多图层 Live2D 桌宠与 AI 语音互动工作室**（无需 Cubism Editor）。
 
@@ -41,8 +41,8 @@
 
 ```bash
 # 1. 克隆仓库并安装前端依赖
-git clone https://github.com/X1a0se/layered-avatar-studio.git
-cd layered-avatar-studio
+git clone https://github.com/X1a0se/layered-companion-studio.git
+cd layered-companion-studio
 npm install
 
 # 2. 一键初始化本地语音环境 (.venv-voice) 与目录结构

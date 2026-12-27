@@ -1,5 +1,5 @@
-appId: com.layered-avatar-studio.studio
-productName: LayeredAvatarStudio
+appId: com.layered-companion-studio.app
+productName: LayeredCompanionStudio
 copyright: Original project by ushifuton (https://github.com/ushifuton/layered-avatar-studio)
 directories:
   output: release

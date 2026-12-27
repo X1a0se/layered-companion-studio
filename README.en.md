@@ -2,7 +2,7 @@
   <a href="README.md">中文</a> · <strong>English</strong> · <a href="README.ja.md">日本語</a>
 </p>
 
-# Layered Avatar Studio · Multi-Harness AI Desktop Companion
+# Layered Companion Studio · Multi-Harness AI Desktop Companion
 
 A local, Cubism-free WebGL2 layered Live2D avatar studio and AI voice companion derived from [ushifuton/layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio) (MIT, originally based on [shinshin86/mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio)).
 
@@ -41,8 +41,8 @@ On top of the WebGL2 multi-part renderer, auto-rigging, physics sway, vowel lip-
 
 ```bash
 # 1. Clone and install Node dependencies
-git clone https://github.com/X1a0se/layered-avatar-studio.git
-cd layered-avatar-studio
+git clone https://github.com/X1a0se/layered-companion-studio.git
+cd layered-companion-studio
 npm install
 
 # 2. Initialize local Python voice environment (.venv-voice)

@@ -2,7 +2,7 @@
   <a href="README.md">中文</a> · <a href="README.en.md">English</a> · <strong>日本語</strong>
 </p>
 
-# Layered Avatar Studio · マルチ Harness 対応 AI デスクトップパートナー
+# Layered Companion Studio · マルチ Harness 対応 AI デスクトップパートナー
 
 [ushifuton/layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio)（MIT License、[shinshin86/mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio) 派生）をベースに、**複数 AI Harness 対応**・**デスクトップパートナー／PC アシスタントのデュアルモード**・**わかりやすいモデル導入ガイド**・**アプリ内ペルソナ工房**・**長期記憶システム**を追加したローカル完結型 Live2D アバタースタジオです（Cubism Editor 不要）。
 
@@ -39,8 +39,8 @@
 
 ```bash
 # 1. リポジトリ取得 & 依存パッケージ導入
-git clone https://github.com/X1a0se/layered-avatar-studio.git
-cd layered-avatar-studio
+git clone https://github.com/X1a0se/layered-companion-studio.git
+cd layered-companion-studio
 npm install
 
 # 2. ローカル音声環境 (.venv-voice) を自動セットアップ
