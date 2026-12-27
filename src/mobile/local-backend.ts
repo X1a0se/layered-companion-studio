@@ -12,6 +12,7 @@ import {
 import {
   fetchApiModels,
   runApiChatCompletion,
+  type ChatContentPart,
   type ChatMessage,
   type HttpTransport,
 } from '../server/harness/api-protocol';
@@ -62,6 +63,7 @@ type RawFetch = typeof window.fetch;
 
 const busyByModel = new Map<string, boolean>();
 const memoryUpdatingByModel = new Map<string, boolean>();
+const abortByModel = new Map<string, AbortController>();
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -71,10 +73,7 @@ function jsonResponse(payload: unknown, status = 200): Response {
 }
 
 function sanitizeHarness(cfg: GlobalHarnessConfig): SanitizedHarnessConfig {
-  return {
-    ...sanitizeHarnessConfigPure(cfg),
-    interactionMode: 'companion',
-  };
+  return sanitizeHarnessConfigPure(cfg);
 }
 
 function createMobileTransport(rawFetch: RawFetch): HttpTransport {
@@ -170,6 +169,31 @@ function buildMemoryBlock(
   ].join('\n');
 }
 
+export function appendMobileWorldEvent(
+  existing: string,
+  charName: string,
+  eventText: string,
+  maxItems = 20,
+  now = new Date(),
+): string | null {
+  const cleanEvent = eventText.replace(/\r?\n/g, ' ').trim();
+  if (!cleanEvent) return null;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const lines = (existing || '').split(/\r?\n/);
+  const bullets = lines.filter(l => l.trim().startsWith('- '));
+  const newLine = `- [${stamp}] [${charName}] ${cleanEvent}`;
+  const nextBullets = [...bullets, newLine].slice(-maxItems);
+
+  return [
+    '# 跨角色公共见闻（互相记忆）',
+    '',
+    '<!-- 其他角色会以“听别人提起/刚好听说”的自然方式了解这里的近况 -->',
+    ...nextBullets,
+    '',
+  ].join('\n');
+}
+
 async function consolidateMemoryOnMobile(rawFetch: RawFetch, model: string, charId: string, charName: string): Promise<boolean> {
   if (memoryUpdatingByModel.get(model)) return false;
   const harness = await readMobileHarnessConfig();
@@ -185,10 +209,9 @@ async function consolidateMemoryOnMobile(rawFetch: RawFetch, model: string, char
     const files = await readMobileMemoryFiles(charId);
     const transcript = recent.map(h => `用户: ${h.user}\n${charName}: ${h.assistant}`).join('\n---\n');
     const prompt = [
-      `你是长期记忆整理助手。请结合以下新对话，更新三份简明 Markdown 记忆，并严格返回 JSON：`,
-      `{"userProfile":"...","worldEvents":"...","charMemory":"..."}`,
+      `你是长期记忆整理助手。请结合以下新对话，更新用户画像与角色私密记忆，并判断是否需要追加一条跨角色公共见闻（50字以内第三人称简述，无则填 null），严格返回 JSON：`,
+      `{"userProfile":"...","charMemory":"...","worldEvent":null}`,
       `现有 userProfile:\n${files.userProfile}`,
-      `现有 worldEvents:\n${files.worldEvents}`,
       `现有 charMemory:\n${files.charMemory}`,
       `新对话:\n${transcript}`,
     ].join('\n\n');
@@ -200,10 +223,24 @@ async function consolidateMemoryOnMobile(rawFetch: RawFetch, model: string, char
     });
     const match = /\{[\s\S]*\}/.exec(raw);
     if (match) {
-      const parsed = JSON.parse(match[0]) as { userProfile?: string; worldEvents?: string; charMemory?: string };
+      const parsed = JSON.parse(match[0]) as {
+        userProfile?: string;
+        worldEvent?: string | null;
+        worldEvents?: string;
+        charMemory?: string;
+      };
+      const rawWorldEvent =
+        typeof parsed.worldEvent === 'string' && parsed.worldEvent.trim()
+          ? parsed.worldEvent.trim()
+          : (typeof parsed.worldEvents === 'string' && parsed.worldEvents.trim()
+              ? parsed.worldEvents.trim()
+              : null);
+      const nextWorldEvents = rawWorldEvent
+        ? appendMobileWorldEvent(files.worldEvents, charName, rawWorldEvent, 20)
+        : null;
       await writeMobileMemoryFiles(charId, {
         ...(typeof parsed.userProfile === 'string' && parsed.userProfile.trim() ? { userProfile: parsed.userProfile.trim() } : {}),
-        ...(typeof parsed.worldEvents === 'string' && parsed.worldEvents.trim() ? { worldEvents: parsed.worldEvents.trim() } : {}),
+        ...(nextWorldEvents ? { worldEvents: nextWorldEvents } : {}),
         ...(typeof parsed.charMemory === 'string' && parsed.charMemory.trim() ? { charMemory: parsed.charMemory.trim() } : {}),
       });
     }
@@ -654,7 +691,6 @@ export async function handleMobileBackendFetch(
     const merged = mergeHarnessConfigPure(cur, {
       ...body,
       kind: 'openai-compatible',
-      interactionMode: 'companion',
     });
     await writeMobileHarnessConfig(merged);
     return jsonResponse({ ok: true, config: sanitizeHarness(merged) });
@@ -665,7 +701,7 @@ export async function handleMobileBackendFetch(
       const body = (await readRequestJson(init)) as HarnessConfigPatch;
       const cur = await readMobileHarnessConfig();
       const candidate = Object.keys(body).length > 0
-        ? mergeHarnessConfigPure(cur, { ...body, kind: 'openai-compatible', interactionMode: 'companion' })
+        ? mergeHarnessConfigPure(cur, { ...body, kind: 'openai-compatible' })
         : cur;
       const profile = getActiveApiProfile(candidate);
       const t0 = Date.now();
@@ -706,7 +742,7 @@ export async function handleMobileBackendFetch(
     }
   }
 
-  const chatMatch = /^\/__chat\/([\w-]+)\/(status|config|send|reset|consolidate|memory|history)(?:\/(\d+))?$/.exec(pathname);
+  const chatMatch = /^\/__chat\/([\w-]+)\/(status|config|send|abort|reset|consolidate|memory|history|upload)(?:\/(\d+))?$/.exec(pathname);
   if (chatMatch) {
     const [, model, action, idxStr] = chatMatch;
     const cfg = await readMobileCharacterConfig(model);
@@ -726,7 +762,6 @@ export async function handleMobileBackendFetch(
         lastActiveAt: memState.lastActiveAt,
         lastConsolidatedAt: memState.lastConsolidatedAt,
         harnessKind: harness.kind,
-        interactionMode: 'companion',
         chatModel: harness.openai.model,
         summaryModel: harness.openai.summaryModel,
         hasApiKey: Boolean(harness.openai.apiKey.trim()),
@@ -814,6 +849,15 @@ export async function handleMobileBackendFetch(
       return jsonResponse({ ok });
     }
 
+    if (action === 'abort' && method === 'POST') {
+      const ac = abortByModel.get(model);
+      if (ac) {
+        ac.abort();
+        abortByModel.delete(model);
+      }
+      return jsonResponse({ ok: true, aborted: Boolean(ac), cleanedFiles: 0 });
+    }
+
     if (action === 'reset' && method === 'POST') {
       const state = await readMobileMemoryState(charId);
       state.conversationId = null;
@@ -823,13 +867,95 @@ export async function handleMobileBackendFetch(
       return jsonResponse({ ok: true });
     }
 
+    if (action === 'upload' && method === 'POST') {
+      const bytes = await readRequestBytes(init);
+      if (bytes.length === 0) return jsonResponse({ error: '上传文件内容为空' }, 400);
+      if (bytes.length > 20 * 1024 * 1024) return jsonResponse({ error: '文件大小超过 20MB 上限' }, 413);
+      const name = urlObj.searchParams.get('name') || 'upload.bin';
+      const mime = urlObj.searchParams.get('mime') || new Headers(init?.headers).get('content-type') || 'application/octet-stream';
+      let bin = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      const dataUrl = `data:${mime};base64,${btoa(bin)}`;
+      return jsonResponse({
+        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name,
+        mime,
+        size: bytes.length,
+        dataUrl,
+      });
+    }
+
     if (action === 'send' && method === 'POST') {
       if (busyByModel.get(model)) {
         return jsonResponse({ error: '正在回应上一句话，请稍等片刻' }, 409);
       }
       const body = await readRequestJson(init);
-      const message = typeof body.message === 'string' ? body.message.trim() : '';
-      if (!message) return jsonResponse({ error: '消息不能为空' }, 400);
+      let rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
+      const rawAttachments = Array.isArray(body.attachments)
+        ? (body.attachments as Array<{ id?: string; name?: string; mime?: string; size?: number; dataUrl?: string }>)
+        : [];
+      const regenerate = body.regenerate === true;
+
+      let deletedRegenerateEntry: { ts: string; user: string; assistant: string } | null = null;
+      if (regenerate) {
+        const existingHistory = await readMobileHistory(charId);
+        if (existingHistory.length === 0) {
+          return jsonResponse({ error: '没有可重新生成的历史对话' }, 400);
+        }
+        deletedRegenerateEntry = existingHistory.pop() ?? null;
+        await writeMobileHistory(charId, existingHistory);
+        if (!rawMessage && deletedRegenerateEntry) {
+          rawMessage = deletedRegenerateEntry.user;
+        }
+      }
+
+      if (!rawMessage && rawAttachments.length === 0) {
+        if (deletedRegenerateEntry) {
+          const restored = await readMobileHistory(charId);
+          restored.push(deletedRegenerateEntry);
+          await writeMobileHistory(charId, restored);
+        }
+        return jsonResponse({ error: '消息不能为空' }, 400);
+      }
+      const message = rawMessage || '请查看我发送的附件。';
+      const historyUserText = rawMessage
+        ? (rawAttachments.length > 0 ? `${rawMessage} [附件: ${rawAttachments.map(a => a.name || 'file').join(', ')}]` : rawMessage)
+        : `[附件: ${rawAttachments.map(a => a.name || 'file').join(', ')}]`;
+      const nowMs = Date.now();
+      const stageEventLines: string[] = [];
+      if (Array.isArray(body.stageEvents)) {
+        const labels: Record<string, string> = { chatter: '碎碎念', pomodoro: '番茄钟', headpat: '摸头互动' };
+        for (const item of body.stageEvents.slice(-3)) {
+          if (!item || typeof item !== 'object') continue;
+          const obj = item as Record<string, unknown>;
+          const kind = typeof obj.kind === 'string' && obj.kind in labels ? obj.kind : null;
+          const text = typeof obj.text === 'string' ? obj.text.replace(/\r?\n/g, ' ').trim().slice(0, 200) : '';
+          const tsMs = typeof obj.ts === 'string' ? Date.parse(obj.ts) : NaN;
+          if (!kind || !text || Number.isNaN(tsMs) || nowMs - tsMs > 10 * 60_000) continue;
+          stageEventLines.push(`- [${labels[kind]}] ${text}`);
+        }
+      }
+      const promptMessage = stageEventLines.length > 0
+        ? `【你刚才主动说过/发生的舞台互动，请自然承接】\n${stageEventLines.join('\n')}\n\n${message}`
+        : message;
+
+      const turnAc = new AbortController();
+      const onExternalAbort = () => turnAc.abort();
+      if (init?.signal?.aborted) turnAc.abort();
+      init?.signal?.addEventListener('abort', onExternalAbort, { once: true });
+      abortByModel.set(model, turnAc);
+
+      const restoreRegenerateIfNeeded = async () => {
+        if (deletedRegenerateEntry) {
+          const curHist = await readMobileHistory(charId);
+          curHist.push(deletedRegenerateEntry);
+          await writeMobileHistory(charId, curHist.slice(-400));
+          deletedRegenerateEntry = null;
+        }
+      };
 
       busyByModel.set(model, true);
       try {
@@ -851,23 +977,38 @@ export async function handleMobileBackendFetch(
           messages.push({ role: 'user', content: h.user });
           messages.push({ role: 'assistant', content: h.assistant });
         }
-        messages.push({ role: 'user', content: message });
 
-        const rawReply = await callMobileApiChat(rawFetch, activeProfile, messages, { signal: init?.signal ?? undefined });
-        if (init?.signal?.aborted) {
+        if (rawAttachments.length > 0) {
+          const parts: ChatContentPart[] = [{ type: 'text', text: promptMessage }];
+          for (const att of rawAttachments) {
+            const mime = (att.mime || '').toLowerCase();
+            if (mime.startsWith('image/') && typeof att.dataUrl === 'string' && att.dataUrl.trim()) {
+              parts.push({ type: 'image_url', url: att.dataUrl.trim(), mimeType: att.mime });
+            } else if (att.name) {
+              parts.push({ type: 'text', text: `【用户附加文件】${att.name} (${att.mime || 'application/octet-stream'})` });
+            }
+          }
+          messages.push({ role: 'user', content: parts });
+        } else {
+          messages.push({ role: 'user', content: promptMessage });
+        }
+
+        const rawReply = await callMobileApiChat(rawFetch, activeProfile, messages, { signal: turnAc.signal });
+        if (turnAc.signal.aborted) {
+          await restoreRegenerateIfNeeded();
           return jsonResponse({ error: '已取消' }, 499);
         }
         const parsed = parseAvatarReply(rawReply);
-        const finalReplyText = parsed.replyText || rawReply;
+        const finalReplyText = parsed.replyText || (parsed.detailMarkdown ? '' : rawReply);
 
         let voiceWarning: string | undefined;
-        if (finalReplyText && !init?.signal?.aborted) {
+        if (parsed.replyText && !turnAc.signal.aborted) {
           try {
             const ttsRes = await speakOnMobile({
               model,
-              text: finalReplyText,
+              text: parsed.replyText,
               speaker: charName,
-              userText: message,
+              userText: historyUserText,
               cues: parsed.cues,
               voice: cfg.tts?.voice,
               rate: cfg.tts?.rate,
@@ -880,12 +1021,14 @@ export async function handleMobileBackendFetch(
           }
         }
 
-        if (init?.signal?.aborted) {
+        if (turnAc.signal.aborted) {
+          await restoreRegenerateIfNeeded();
           return jsonResponse({ error: '已取消' }, 499);
         }
 
-        history.push({ ts: new Date().toISOString(), user: message, assistant: finalReplyText });
+        history.push({ ts: new Date().toISOString(), user: historyUserText, assistant: finalReplyText || rawReply });
         await writeMobileHistory(charId, history.slice(-400));
+        deletedRegenerateEntry = null;
 
         memState.turnsInSession = (memState.turnsInSession || 0) + 1;
         memState.lastActiveAt = new Date().toISOString();
@@ -901,15 +1044,19 @@ export async function handleMobileBackendFetch(
           turnsInSession: memState.turnsInSession,
           speaker: charName,
           response: finalReplyText,
+          detailMarkdown: parsed.detailMarkdown,
           cues: parsed.cues,
           voiceWarning,
         });
       } catch (err) {
-        if ((err as Error)?.name === 'AbortError' || init?.signal?.aborted) {
+        await restoreRegenerateIfNeeded();
+        if ((err as Error)?.name === 'AbortError' || turnAc.signal.aborted) {
           return jsonResponse({ error: '已取消' }, 499);
         }
         return jsonResponse({ error: (err as Error).message || '发送失败' }, 500);
       } finally {
+        init?.signal?.removeEventListener('abort', onExternalAbort);
+        if (abortByModel.get(model) === turnAc) abortByModel.delete(model);
         busyByModel.set(model, false);
       }
     }

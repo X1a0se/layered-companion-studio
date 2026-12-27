@@ -10,6 +10,7 @@ import {
 } from '../src/mobile/default-data';
 import { encodePcm16Wav } from '../src/mobile/edge-tts-client';
 import { clearMobileSpeechQueue, enqueueMobileSpeech, handleMobileTalkRequest } from '../src/mobile/talk-memory-queue';
+import { appendMobileWorldEvent } from '../src/mobile/local-backend';
 
 describe('Mobile standalone backend & TTS utilities', () => {
   it('bundles flandre model, 5 persona templates, voices, and OpenAI presets', () => {
@@ -65,5 +66,30 @@ describe('Mobile standalone backend & TTS utilities', () => {
     handleMobileTalkRequest('flandre', 'report', 'POST', { id, event: { type: 'finished' } });
     const poll2 = await handleMobileTalkRequest('flandre', 'poll', 'POST', { page: 'p1', sound: true }).json();
     expect(poll2.item).toBeNull();
+  });
+
+  it('parses inline [expr:...,motion:...] cues and strips partial inline tags while streaming', () => {
+    const raw = '[expr:shy,motion:tilt,sweat:small] （歪头）哥哥你来啦！[expr:smile,motion:flutter] 一起玩吧！';
+    const parsed = parseAvatarReply(raw);
+    expect(parsed.replyText).toBe('（歪头）哥哥你来啦！一起玩吧！');
+    expect(parsed.cues).toEqual([
+      { t: 0, expression: 'shy', motion: 'tilt', sweat: 'small' },
+      { t: 2, expression: 'smile', motion: 'flutter' },
+    ]);
+    expect(stripStreamingCues('哥哥好[expr:shy,mot')).toBe('哥哥好');
+  });
+
+  it('appends timestamped mobile world events and caps list at 20 entries', () => {
+    let doc = '# 跨角色公共见闻（互相记忆）\n';
+    for (let i = 1; i <= 25; i++) {
+      const next = appendMobileWorldEvent(doc, '芙兰朵露', `事件 ${i}`, 20, new Date('2026-12-27T12:34:00.000Z'));
+      expect(next).toBeTruthy();
+      doc = next!;
+    }
+    const bullets = doc.split(/\r?\n/).filter(l => l.trim().startsWith('- '));
+    expect(bullets).toHaveLength(20);
+    expect(bullets[0]).toContain('[芙兰朵露] 事件 6');
+    expect(bullets[19]).toContain('[芙兰朵露] 事件 25');
+    expect(bullets[19]).toMatch(/^-\s*\[\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*\[芙兰朵露\]\s*事件 25$/);
   });
 });

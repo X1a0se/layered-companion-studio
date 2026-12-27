@@ -25,8 +25,6 @@ export interface UiStrings {
   importModel: string;
   personaStudio: string;
   chatHistory: string;
-  companionMode: string;
-  agentMode: string;
   saveSettingsBtn: string;
   settingsSavedToast: string;
   saveFailed: (err: string) => string;
@@ -160,7 +158,7 @@ export interface UiStrings {
   summaryModelLabel: string;
   summaryModelTitle: string;
   reuseMainModel: string;
-  engineStatusLine: (harness: string, modeLabel: string, turns: number, memoryUpdating: boolean) => string;
+  engineStatusLine: (harness: string, turns: number, memoryUpdating: boolean) => string;
   saving: string;
   savedNextTurn: string;
   memoryConsolidateTriggered: string;
@@ -314,12 +312,6 @@ export interface UiStrings {
   // Harness Settings Modal
   harnessTitle: string;
   harnessSub: string;
-  harnessCompanionTitle: string;
-  harnessCompanionDesc: string;
-  harnessAgentTitle: string;
-  harnessAgentDesc: string;
-  harnessAgentDisabledTitle: string;
-  harnessAgentEnabledTitle: string;
   harnessTabCli: string;
   harnessTabOpenai: string;
   harnessTabCustom: string;
@@ -493,8 +485,6 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     importModel: '📦 导入模型',
     personaStudio: '🎭 人设工坊',
     chatHistory: '💬 对话历史',
-    companionMode: '桌宠模式',
-    agentMode: '助手模式',
     saveSettingsBtn: '💾 保存设置',
     settingsSavedToast: '本地设置已保存',
     saveFailed: e => `保存失败: ${e}`,
@@ -622,7 +612,7 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     summaryModelLabel: '记忆整理',
     summaryModelTitle: '后台静默提炼长期记忆与跨角色见闻所使用的模型',
     reuseMainModel: '复用主对话模型',
-    engineStatusLine: (h, m, turns, mem) => `引擎：${h}（${m}）· 本轮 ${turns} 轮 · ${mem ? '记忆整理中…' : '长期记忆已启用'}`,
+    engineStatusLine: (h, turns, mem) => `引擎：${h} · 本轮 ${turns} 轮 · ${mem ? '记忆整理中…' : '长期记忆已启用'}`,
     saving: '正在保存…',
     savedNextTurn: '已保存，下一句对话生效',
     memoryConsolidateTriggered: '已触发后台整理长期记忆…',
@@ -767,15 +757,9 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     personaSavingStatus: '正在保存人设与声线配置…',
     personaSavedStatus: m => `已保存到 characters/${m}.persona.md，所有 Harness（CLI / API）下一轮对话立即生效！`,
     personaSaveBtn: '💾 保存人设与声线',
-    harnessTitle: '⚡ AI 引擎（Harness）与互动模式',
-    harnessSub: '自由切换本机 CLI Agent、直连 OpenAI 兼容 API（含 DeepSeek / Ollama 等）或自定义命令，按需决定是否允许角色操作电脑。',
-    harnessCompanionTitle: '🌸 纯粹桌宠陪聊模式（推荐）',
-    harnessCompanionDesc: '仅生成对话与表情/动作指令，由本地服务端统一驱动语音与口型。全 Harness 通用、响应快、无需开放电脑操作权限。',
-    harnessAgentTitle: '💻 电脑助手 / Agent 模式（CLI 专属）',
-    harnessAgentDesc: '允许 CLI Agent 使用自身工具（读写代码、执行命令、检索文件）帮你干活，同时以角色口吻播报结果与演绎表情。',
-    harnessAgentDisabledTitle: '直连 HTTP API 仅支持纯粹桌宠模式，请先切换为 CLI Agent',
-    harnessAgentEnabledTitle: '允许 CLI Agent 调用工具协助你写代码或操作电脑',
-    harnessTabCli: '🖥️ 主流 CLI Agent（自动探测）',
+    harnessTitle: '⚡ AI 引擎（Harness）设置',
+    harnessSub: '自由切换本机 CLI 引擎、直连 OpenAI / Claude / Gemini API（含 DeepSeek / Ollama 等）或自定义命令，驱动角色对话与演出。',
+    harnessTabCli: '🖥️ 本机 CLI 引擎（自动探测）',
     harnessTabOpenai: '🌐 直连 OpenAI 兼容 API（含本地 Ollama）',
     harnessTabCustom: '🛠️ 自定义 CLI 命令适配器',
     harnessCliDetected: '已检测到',
@@ -948,8 +932,6 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     importModel: '📦 Import Model',
     personaStudio: '🎭 Persona Studio',
     chatHistory: '💬 History',
-    companionMode: 'Companion',
-    agentMode: 'Agent Mode',
     saveSettingsBtn: '💾 Save Settings',
     settingsSavedToast: 'Local settings saved',
     saveFailed: e => `Save failed: ${e}`,
@@ -1077,7 +1059,7 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     summaryModelLabel: 'Memory Model',
     summaryModelTitle: 'Model used in the background to consolidate long-term memory',
     reuseMainModel: 'Reuse Chat Model',
-    engineStatusLine: (h, m, turns, mem) => `Engine: ${h} (${m}) · ${turns} turns · ${mem ? 'Updating memory…' : 'Long-term memory active'}`,
+    engineStatusLine: (h, turns, mem) => `Engine: ${h} · ${turns} turns · ${mem ? 'Updating memory…' : 'Long-term memory active'}`,
     saving: 'Saving…',
     savedNextTurn: 'Saved; applies on next turn',
     memoryConsolidateTriggered: 'Triggered background memory consolidation…',
@@ -1222,15 +1204,9 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     personaSavingStatus: 'Saving persona and voice settings…',
     personaSavedStatus: m => `Saved to characters/${m}.persona.md. Active immediately on the next turn across all harnesses!`,
     personaSaveBtn: '💾 Save Persona & Voice',
-    harnessTitle: '⚡ AI Engine (Harness) & Interaction Mode',
-    harnessSub: 'Switch freely between local CLI Agents, direct OpenAI-compatible APIs (DeepSeek / Ollama / etc.), or a custom CLI command, and choose whether the character may operate your computer.',
-    harnessCompanionTitle: '🌸 Pure Companion Mode (Recommended)',
-    harnessCompanionDesc: 'Generates dialogue plus expression/motion cues only; local server handles voice and lip-sync. Fast, universal across all harnesses, no system access granted.',
-    harnessAgentTitle: '💻 Desktop Agent Mode (CLI Only)',
-    harnessAgentDesc: 'Lets the CLI Agent use its own tools (edit files, run commands, search code) to help you work while reporting results in character.',
-    harnessAgentDisabledTitle: 'Direct HTTP APIs only support Companion Mode; switch to a CLI Agent first',
-    harnessAgentEnabledTitle: 'Allow the CLI Agent to use tools to code or operate your computer',
-    harnessTabCli: '🖥️ Local CLI Agents (Auto-Detect)',
+    harnessTitle: '⚡ AI Engine (Harness) Settings',
+    harnessSub: 'Switch freely between local CLI engines, direct OpenAI / Claude / Gemini APIs (DeepSeek / Ollama / etc.), or a custom CLI command.',
+    harnessTabCli: '🖥️ Local CLI Engines (Auto-Detect)',
     harnessTabOpenai: '🌐 OpenAI-Compatible API (incl. Ollama)',
     harnessTabCustom: '🛠️ Custom CLI Command Adapter',
     harnessCliDetected: 'Detected',
@@ -1403,8 +1379,6 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     importModel: '📦 モデル導入',
     personaStudio: '🎭 ペルソナ工房',
     chatHistory: '💬 会話履歴',
-    companionMode: 'パートナー',
-    agentMode: 'Agentモード',
     saveSettingsBtn: '💾 設定を保存',
     settingsSavedToast: 'ローカル設定を保存しました',
     saveFailed: e => `保存失敗: ${e}`,
@@ -1532,7 +1506,7 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     summaryModelLabel: '記憶整理モデル',
     summaryModelTitle: 'バックグラウンドで長期記憶を整理する際に使うモデル',
     reuseMainModel: '会話モデルを流用',
-    engineStatusLine: (h, m, turns, mem) => `エンジン：${h}（${m}）・今回 ${turns} 往復・${mem ? '記憶整理中…' : '長期記憶オン'}`,
+    engineStatusLine: (h, turns, mem) => `エンジン：${h}・今回 ${turns} 往復・${mem ? '記憶整理中…' : '長期記憶オン'}`,
     saving: '保存中…',
     savedNextTurn: '保存しました（次の発話から反映）',
     memoryConsolidateTriggered: 'バックグラウンドで長期記憶の整理を開始しました…',
@@ -1677,15 +1651,9 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     personaSavingStatus: 'ペルソナと音声設定を保存中…',
     personaSavedStatus: m => `characters/${m}.persona.md に保存しました。次の会話から全 Harness に反映されます！`,
     personaSaveBtn: '💾 ペルソナと音声を保存',
-    harnessTitle: '⚡ AI エンジン（Harness）とモード設定',
-    harnessSub: 'ローカル CLI Agent、OpenAI 互換 API（DeepSeek / Ollama 等）、カスタム CLI を自由に切り替え、PC 操作の許可有無も選べます。',
-    harnessCompanionTitle: '🌸 純粋パートナー会話モード（推奨）',
-    harnessCompanionDesc: '会話と表情・モーション指示のみを生成し、音声とリップシンクはローカルで制御。全 Harness 対応・高速・PC 操作権限不要。',
-    harnessAgentTitle: '💻 PC アシスタント / Agent モード（CLI 専用）',
-    harnessAgentDesc: 'CLI Agent が自身のツール（ファイル編集・コマンド実行・検索）で作業しつつ、キャラ口調で結果を報告・演技します。',
-    harnessAgentDisabledTitle: '直結 HTTP API はパートナーモード専用です。先に CLI Agent へ切り替えてください',
-    harnessAgentEnabledTitle: 'CLI Agent にコーディングや PC 操作ツールの使用を許可します',
-    harnessTabCli: '🖥️ 主要 CLI Agent（自動検出）',
+    harnessTitle: '⚡ AI エンジン（Harness）設定',
+    harnessSub: 'ローカル CLI エンジン、OpenAI / Claude / Gemini 互換 API（DeepSeek / Ollama 等）、カスタム CLI を自由に切り替えられます。',
+    harnessTabCli: '🖥️ ローカル CLI エンジン（自動検出）',
     harnessTabOpenai: '🌐 OpenAI 互換 API（Ollama 対応）',
     harnessTabCustom: '🛠️ カスタム CLI コマンド',
     harnessCliDetected: '検出済み',

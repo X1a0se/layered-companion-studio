@@ -9,7 +9,6 @@ import type {
   ApiProtocol,
   DetectedCliInfo,
   HarnessKind,
-  InteractionMode,
   SanitizedApiProfile,
   SanitizedHarnessConfig,
   ThinkingMode,
@@ -78,7 +77,6 @@ export function HarnessSettingsModal({ open, lang, onClose, onSaved }: HarnessSe
   const t = I18N[lang];
   const [providerTab, setProviderTab] = useState<ProviderTab>(() => (isMobileStandaloneMode() ? 'openai' : 'cli'));
   const [kind, setKind] = useState<HarnessKind>(() => (isMobileStandaloneMode() ? 'openai-compatible' : 'antigravity'));
-  const [interactionMode, setInteractionMode] = useState<InteractionMode>('companion');
   const [cliModel, setCliModel] = useState('');
   const [summaryModel, setSummaryModel] = useState('');
 
@@ -124,7 +122,6 @@ export function HarnessSettingsModal({ open, lang, onClose, onSaved }: HarnessSe
         if (d.config) {
           const c = d.config;
           setKind(c.kind);
-          setInteractionMode(c.interactionMode);
           setCliModel(c.cliModel);
           setSummaryModel(c.summaryModel);
           setCustomCmd(c.customCli.command);
@@ -267,7 +264,6 @@ export function HarnessSettingsModal({ open, lang, onClose, onSaved }: HarnessSe
 
   const buildPayload = (clearActiveKey = false) => ({
     kind: mobileStandalone ? 'openai-compatible' as HarnessKind : kind,
-    interactionMode: (mobileStandalone || kind === 'openai-compatible') ? 'companion' as InteractionMode : interactionMode,
     cliModel,
     summaryModel,
     activeApiProfileId: activeProfile.id,
@@ -409,30 +405,6 @@ export function HarnessSettingsModal({ open, lang, onClose, onSaved }: HarnessSe
         </div>
 
         <div className="las-modal-body">
-          {/* Interaction Mode Selector (hidden in mobile standalone where API companion mode is always active) */}
-          {!mobileStandalone && (
-            <div className="las-mode-grid">
-              <button
-                type="button"
-                className={`las-mode-card${interactionMode === 'companion' || kind === 'openai-compatible' ? ' on' : ''}`}
-                onClick={() => setInteractionMode('companion')}
-              >
-                <div className="las-mode-title">{t.harnessCompanionTitle}</div>
-                <div className="las-mode-desc">{t.harnessCompanionDesc}</div>
-              </button>
-              <button
-                type="button"
-                className={`las-mode-card${interactionMode === 'agent' && kind !== 'openai-compatible' ? ' on' : ''}`}
-                disabled={kind === 'openai-compatible'}
-                title={kind === 'openai-compatible' ? t.harnessAgentDisabledTitle : t.harnessAgentEnabledTitle}
-                onClick={() => setInteractionMode('agent')}
-              >
-                <div className="las-mode-title">{t.harnessAgentTitle}</div>
-                <div className="las-mode-desc">{t.harnessAgentDesc}</div>
-              </button>
-            </div>
-          )}
-
           {/* Harness Provider Tabs */}
           {!mobileStandalone && (
             <div className="las-tabs">
@@ -484,6 +456,11 @@ export function HarnessSettingsModal({ open, lang, onClose, onSaved }: HarnessSe
                     </div>
                     <div className="las-cli-path">
                       {cli.detected ? cli.resolvedPath : (CLI_INSTALL_HINTS[lang][cli.kind] ?? cli.installHint)}
+                    </div>
+                    <div className="las-cli-caps">
+                      <span className={`las-cap-tag${cli.supportsResume ? ' on' : ''}`}>
+                        {cli.supportsResume ? '✓ 会话续传' : '× 单轮'}
+                      </span>
                     </div>
                   </button>
                 ))}

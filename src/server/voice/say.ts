@@ -1,12 +1,12 @@
 // Pure TypeScript voice synthesis + MP3 decode + LPC vowel analysis + Speech Inbox delivery.
 // Replaces tools/voice/say.py and removes all runtime dependencies on Python / .venv-voice.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomInt } from 'node:crypto';
 import { MPEGDecoder } from 'mpg123-decoder';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import type { ParsedCue } from '../harness/types';
-import { analyzeVowels } from './analyze-vowels';
+import { analyzeVowels, type VowelsTimeline } from './analyze-vowels';
 
 export const DEFAULT_VOICE = 'zh-CN-XiaoyiNeural';
 export const DEFAULT_RATE = '+6%';
@@ -14,6 +14,12 @@ export const DEFAULT_PITCH = '+8Hz';
 export const DEFAULT_SCALE = 1.25;
 
 const NARRATION_RE = /[（(][^）)]*[）)]/g;
+
+function createAbortError(message = '语音合成已取消'): Error {
+  const err = new Error(message);
+  err.name = 'AbortError';
+  return err;
+}
 
 /** Removes parenthetical narration (both full-width and ASCII) so only spoken dialogue is sent to TTS. */
 export function stripNarration(text: string): string {
@@ -77,29 +83,65 @@ function escapeXml(str: string): string {
 /** Synthesizes spoken text into an MP3 buffer using Microsoft Edge TTS over WebSocket. */
 export async function synthesizeSpeechMp3(
   text: string,
-  opts: { voice?: string; rate?: string; pitch?: string } = {},
+  opts: { voice?: string; rate?: string; pitch?: string; signal?: AbortSignal } = {},
 ): Promise<Buffer> {
+  if (opts.signal?.aborted) {
+    throw createAbortError();
+  }
+
   const voice = opts.voice?.trim() || DEFAULT_VOICE;
   const rate = opts.rate?.trim() || DEFAULT_RATE;
   const pitch = opts.pitch?.trim() || DEFAULT_PITCH;
 
   const tts = new MsEdgeTTS();
   await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  if (opts.signal?.aborted) {
+    try { tts.close(); } catch { /* ignore */ }
+    throw createAbortError();
+  }
+
   const { audioStream } = tts.toStream(escapeXml(text), { rate, pitch });
 
   const chunks: Buffer[] = [];
   await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      opts.signal?.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try { tts.close(); } catch { /* ignore */ }
+      reject(createAbortError());
+    };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+
     audioStream.on('data', (chunk: Buffer | Uint8Array) => {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     });
-    audioStream.on('end', () => resolve());
-    audioStream.on('error', err => reject(err));
+    audioStream.on('end', () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    });
+    audioStream.on('error', err => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    });
   });
 
   try {
     tts.close();
   } catch {
     // ignore close errors
+  }
+
+  if (opts.signal?.aborted) {
+    throw createAbortError();
   }
 
   const audio = Buffer.concat(chunks);
@@ -125,6 +167,12 @@ function loadCharacterDefaults(dataRoot: string, characterId: string): Character
   }
 }
 
+export function resolveInboxDir(dataRoot: string, model: string): string {
+  return process.env.LAS_TALK_ROOT
+    ? join(process.env.LAS_TALK_ROOT, model, 'inbox')
+    : join(dataRoot, 'models', model, 'talk', 'inbox');
+}
+
 export interface SpeakToInboxOptions {
   text: string;
   characterId: string;
@@ -138,9 +186,39 @@ export interface SpeakToInboxOptions {
   rate?: string;
   pitch?: string;
   scale?: number;
+  signal?: AbortSignal;
+  batchId?: string;
+  index?: number;
 }
 
-export async function speakToInbox(dataRoot: string, opts: SpeakToInboxOptions): Promise<string> {
+export interface SynthesizedSpeechSegment {
+  model: string;
+  inboxDir: string;
+  wav: Buffer;
+  vowels: VowelsTimeline;
+  metaPayload: unknown;
+  duration: number;
+  spokenText: string;
+  displayText: string;
+}
+
+export interface DeliverSegmentOptions {
+  batchId?: string;
+  index?: number;
+  stem?: string;
+}
+
+/**
+ * Synthesizes a single speech segment (Edge TTS + MP3 decode + WAV encode + LPC vowel analysis)
+ * entirely in memory without touching the Speech Inbox, so multiple sentences can run in parallel.
+ */
+export async function synthesizeSpeechSegment(
+  dataRoot: string,
+  opts: SpeakToInboxOptions,
+): Promise<SynthesizedSpeechSegment> {
+  if (opts.signal?.aborted) {
+    throw createAbortError();
+  }
   const cfg = loadCharacterDefaults(dataRoot, opts.characterId);
   const model = opts.model || cfg.model || 'flandre';
   const speaker = opts.speaker ?? cfg.name;
@@ -158,13 +236,16 @@ export async function speakToInbox(dataRoot: string, opts: SpeakToInboxOptions):
     throw new Error('剥离括号描写后没有可朗读的对话内容');
   }
 
-  const inboxDir = process.env.LAS_TALK_ROOT
-    ? join(process.env.LAS_TALK_ROOT, model, 'inbox')
-    : join(dataRoot, 'models', model, 'talk', 'inbox');
-  mkdirSync(inboxDir, { recursive: true });
+  const inboxDir = resolveInboxDir(dataRoot, model);
 
-  const mp3 = await synthesizeSpeechMp3(spokenText, { voice, rate, pitch });
+  const mp3 = await synthesizeSpeechMp3(spokenText, { voice, rate, pitch, signal: opts.signal });
+  if (opts.signal?.aborted) {
+    throw createAbortError();
+  }
   const { samples, sampleRate } = await decodeMp3ToMonoPcm(mp3);
+  if (opts.signal?.aborted) {
+    throw createAbortError();
+  }
   const wav = encodePcm16Wav(samples, sampleRate);
   const vowels = analyzeVowels(samples, sampleRate, { rate: 100, scale });
   const duration = samples.length / sampleRate;
@@ -180,14 +261,71 @@ export async function speakToInbox(dataRoot: string, opts: SpeakToInboxOptions):
     metaPayload = opts.cues;
   }
 
-  const stem = `say-${Date.now()}-${randomInt(1000, 9999)}`;
+  return {
+    model,
+    inboxDir,
+    wav,
+    vowels,
+    metaPayload,
+    duration,
+    spokenText,
+    displayText,
+  };
+}
+
+/**
+ * Delivers a synthesized speech segment to the Speech Inbox strictly in order:
+ * `.vowels.json -> .json -> .wav` (WAV trigger placed last).
+ * When `batchId` + `index` are supplied, generates a lexicographically ordered stem
+ * (`say-<batchId>-<paddedIndex>`) so TalkInbox plays multi-sentence replies in strict order.
+ */
+export function deliverSegmentToInbox(
+  segment: SynthesizedSpeechSegment,
+  opts: DeliverSegmentOptions = {},
+): string {
+  mkdirSync(segment.inboxDir, { recursive: true });
+  const stem = opts.stem
+    ?? (opts.batchId !== undefined && opts.index !== undefined
+      ? `say-${opts.batchId}-${String(opts.index).padStart(4, '0')}`
+      : `say-${Date.now()}-${randomInt(1000, 9999)}`);
 
   // Deliver in Speech Inbox order: .vowels.json -> .json -> .wav (trigger placed last)
-  writeFileSync(join(inboxDir, `${stem}.vowels.json`), JSON.stringify(vowels), 'utf8');
-  if (metaPayload !== null) {
-    writeFileSync(join(inboxDir, `${stem}.json`), JSON.stringify(metaPayload), 'utf8');
+  writeFileSync(join(segment.inboxDir, `${stem}.vowels.json`), JSON.stringify(segment.vowels), 'utf8');
+  if (segment.metaPayload !== null) {
+    writeFileSync(join(segment.inboxDir, `${stem}.json`), JSON.stringify(segment.metaPayload), 'utf8');
   }
-  writeFileSync(join(inboxDir, `${stem}.wav`), wav);
+  writeFileSync(join(segment.inboxDir, `${stem}.wav`), segment.wav);
 
-  return `[ok] 已投递 ${stem} (${duration.toFixed(2)}s) -> ${inboxDir}`;
+  return `[ok] 已投递 ${stem} (${segment.duration.toFixed(2)}s) -> ${segment.inboxDir}`;
+}
+
+/**
+ * Removes any unplayed files belonging to `batchId` from the model's Speech Inbox.
+ * Used when the user aborts generation mid-turn to clear queued speech segments.
+ */
+export function cleanupInboxBatch(dataRoot: string, model: string, batchId: string): number {
+  if (!batchId) return 0;
+  const inboxDir = resolveInboxDir(dataRoot, model);
+  if (!existsSync(inboxDir)) return 0;
+  const prefix = `say-${batchId}-`;
+  let removed = 0;
+  try {
+    for (const file of readdirSync(inboxDir)) {
+      if (!file.startsWith(prefix)) continue;
+      try {
+        unlinkSync(join(inboxDir, file));
+        removed++;
+      } catch {
+        // ignore locked or already moved files
+      }
+    }
+  } catch {
+    return removed;
+  }
+  return removed;
+}
+
+export async function speakToInbox(dataRoot: string, opts: SpeakToInboxOptions): Promise<string> {
+  const segment = await synthesizeSpeechSegment(dataRoot, opts);
+  return deliverSegmentToInbox(segment, { batchId: opts.batchId, index: opts.index });
 }

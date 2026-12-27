@@ -237,7 +237,6 @@ export async function readMobileHarnessConfig(): Promise<GlobalHarnessConfig> {
   return {
     ...normalized,
     kind: 'openai-compatible',
-    interactionMode: 'companion',
   };
 }
 

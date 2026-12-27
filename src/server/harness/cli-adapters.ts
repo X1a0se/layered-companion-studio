@@ -1,17 +1,22 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { DetectedCliInfo, GlobalHarnessConfig, HarnessTurnResult, InteractionMode } from './types';
+import type {
+  DetectedCliInfo,
+  GlobalHarnessConfig,
+  HarnessTurnResult,
+} from './types';
 
 const IS_WIN = process.platform === 'win32';
 
-const CLI_CATALOG: Omit<DetectedCliInfo, 'detected' | 'resolvedPath'>[] = [
+export type BuiltInCliKind = Exclude<DetectedCliInfo['kind'], never>;
+
+export const CLI_CATALOG: Omit<DetectedCliInfo, 'detected' | 'resolvedPath'>[] = [
   {
     kind: 'antigravity',
     label: 'Antigravity CLI (agy)',
     command: 'agy',
     installHint: '安装 Antigravity 并确保 agy 在 PATH 中',
-    supportsAgentMode: true,
     supportsResume: true,
     defaultModels: [
       'Gemini Carbon (Low)',
@@ -30,7 +35,6 @@ const CLI_CATALOG: Omit<DetectedCliInfo, 'detected' | 'resolvedPath'>[] = [
     label: 'DeepSeek Harness CLI (dsh)',
     command: 'dsh',
     installHint: '安装 DeepSeek Harness 并确保 dsh 在 PATH 中',
-    supportsAgentMode: true,
     supportsResume: true,
     defaultModels: [],
   },
@@ -39,7 +43,6 @@ const CLI_CATALOG: Omit<DetectedCliInfo, 'detected' | 'resolvedPath'>[] = [
     label: 'Claude Code (claude)',
     command: 'claude',
     installHint: 'npm install -g @anthropic-ai/claude-code',
-    supportsAgentMode: true,
     supportsResume: true,
     defaultModels: ['sonnet', 'haiku', 'opus'],
   },
@@ -48,7 +51,6 @@ const CLI_CATALOG: Omit<DetectedCliInfo, 'detected' | 'resolvedPath'>[] = [
     label: 'OpenAI Codex CLI (codex)',
     command: 'codex',
     installHint: 'npm install -g @openai/codex',
-    supportsAgentMode: true,
     supportsResume: false,
     defaultModels: ['gpt-5.4-mini', 'gpt-5.4', 'o4-mini'],
   },
@@ -57,7 +59,6 @@ const CLI_CATALOG: Omit<DetectedCliInfo, 'detected' | 'resolvedPath'>[] = [
     label: 'Gemini CLI (gemini)',
     command: 'gemini',
     installHint: 'npm install -g @google/gemini-cli',
-    supportsAgentMode: true,
     supportsResume: false,
     defaultModels: ['gemini-2.5-flash', 'gemini-2.5-pro'],
   },
@@ -182,12 +183,96 @@ function parseDshJsonl(stdout: string): { text: string; sessionId: string | null
   return { text: (finalText || streamedText || stdout).trim(), sessionId, error };
 }
 
-function runSpawn(
+function parseClaudeJsonOutput(stdout: string): { text: string; sessionId: string | null; isError: boolean } {
+  let resultText = '';
+  let sessionId: string | null = null;
+  let isError = false;
+
+  for (const line of stdout.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t.startsWith('{')) continue;
+    try {
+      const obj = JSON.parse(t) as Record<string, unknown>;
+      if (typeof obj.session_id === 'string') sessionId = obj.session_id;
+      if (obj.is_error === true) isError = true;
+      if (typeof obj.result === 'string') {
+        resultText = obj.result;
+      }
+    } catch {
+      // ignore non-JSON line
+    }
+  }
+  return { text: resultText || stdout.trim(), sessionId, isError };
+}
+
+/**
+ * Builds the exact CLI argument list for a given built-in CLI kind in companion chat mode.
+ */
+export function buildCliArgs(
+  kind: BuiltInCliKind,
+  opts: {
+    prompt: string;
+    sessionId?: string | null;
+    model?: string;
+  },
+): string[] {
+  const { prompt, sessionId } = opts;
+  const model = (opts.model ?? '').trim();
+
+  if (kind === 'antigravity') {
+    const args = ['-p', prompt, '--output-format', 'json'];
+    if (sessionId) args.push('-r', sessionId);
+    if (model) args.push('--model', model);
+    return args;
+  }
+
+  if (kind === 'deepseek-harness') {
+    const args = ['--profile', 'headless', '--json'];
+    if (sessionId) args.push('--session-id', sessionId);
+    args.push('--approval-policy', 'never', '-');
+    return args;
+  }
+
+  if (kind === 'claude-code') {
+    const args = ['-p', prompt, '--output-format', 'json', '--tools', ''];
+    if (sessionId) args.push('--resume', sessionId);
+    if (model) args.push('--model', model);
+    return args;
+  }
+
+  if (kind === 'codex') {
+    const args = ['exec', '--json', '--sandbox', 'read-only'];
+    if (model) args.push('--model', model);
+    args.push(prompt);
+    return args;
+  }
+
+  // gemini-cli
+  const args = ['-p', prompt, '--output-format', 'json'];
+  if (model) args.push('--model', model);
+  return args;
+}
+
+export function runSpawn(
   exe: string,
   args: string[],
-  opts: { cwd: string; stdinText?: string; timeoutMs?: number; shell?: boolean },
+  opts: {
+    cwd: string;
+    stdinText?: string;
+    timeoutMs?: number;
+    shell?: boolean;
+    signal?: AbortSignal;
+    onStdoutLine?: (line: string) => void;
+  },
 ): Promise<{ stdout: string; stderr: string; code: number }> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolvePromise, rejectPromise) => {
+    if (opts.signal?.aborted) {
+      const err = new Error('已取消 CLI 执行');
+      err.name = 'AbortError';
+      rejectPromise(err);
+      return;
+    }
+
     const useShell = opts.shell ?? (IS_WIN && /\.(cmd|bat)$/i.test(exe));
     const child = spawn(exe, args, {
       cwd: opts.cwd,
@@ -197,32 +282,70 @@ function runSpawn(
     });
     let stdout = '';
     let stderr = '';
+    let lineBuffer = '';
     let finished = false;
+
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      try {
+        child.kill();
+      } catch {
+        // ignore kill error if already exited
+      }
+      const err = new Error('已取消 CLI 执行');
+      err.name = 'AbortError';
+      rejectPromise(err);
+    };
+
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
 
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           if (!finished) {
             finished = true;
-            child.kill();
-            reject(new Error(`CLI 响应超时（>${Math.round(opts.timeoutMs! / 1000)}s）`));
+            cleanup();
+            try { child.kill(); } catch { /* ignore */ }
+            rejectPromise(new Error(`CLI 响应超时（>${Math.round(opts.timeoutMs! / 1000)}s）`));
           }
         }, opts.timeoutMs)
       : null;
 
-    child.stdout?.on('data', chunk => { stdout += chunk.toString('utf8'); });
+    child.stdout?.on('data', chunk => {
+      const text = chunk.toString('utf8');
+      stdout += text;
+      if (opts.onStdoutLine) {
+        lineBuffer += text;
+        const lines = lineBuffer.split(/\r?\n/);
+        lineBuffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.trim()) opts.onStdoutLine(line);
+        }
+      }
+    });
     child.stderr?.on('data', chunk => { stderr += chunk.toString('utf8'); });
     child.on('error', err => {
-      if (timer) clearTimeout(timer);
       if (!finished) {
         finished = true;
-        reject(new Error(`无法启动 CLI (${exe}): ${err.message}`));
+        cleanup();
+        rejectPromise(new Error(`无法启动 CLI (${exe}): ${err.message}`));
       }
     });
     child.on('close', code => {
-      if (timer) clearTimeout(timer);
       if (!finished) {
         finished = true;
-        resolve({ stdout, stderr, code: code ?? 1 });
+        cleanup();
+        if (opts.onStdoutLine && lineBuffer.trim()) {
+          opts.onStdoutLine(lineBuffer);
+          lineBuffer = '';
+        }
+        resolvePromise({ stdout, stderr, code: code ?? 1 });
       }
     });
 
@@ -239,11 +362,10 @@ export async function runCliHarnessTurn(opts: {
   prompt: string;
   sessionId: string | null;
   modelOverride?: string;
-  modeOverride?: InteractionMode;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<HarnessTurnResult> {
   const { repoRoot, config, prompt, sessionId } = opts;
-  const mode = opts.modeOverride ?? config.interactionMode;
   const model = (opts.modelOverride ?? config.cliModel).trim();
   const timeoutMs = opts.timeoutMs ?? 180_000;
 
@@ -258,6 +380,7 @@ export async function runCliHarnessTurn(opts: {
       shell: true,
       stdinText: config.customCli.useStdin ? prompt : undefined,
       timeoutMs: Math.max(10_000, (config.customCli.timeoutSec || 120) * 1000),
+      signal: opts.signal,
     });
     if (code !== 0 && !stdout.trim()) {
       throw new Error(stderr.trim() || `自定义 CLI 退出码 ${code}`);
@@ -277,12 +400,19 @@ export async function runCliHarnessTurn(opts: {
     throw new Error(`未检测到 ${info.label}。请先安装（${info.installHint}），或切换为直连 API / 其他已安装 CLI。`);
   }
 
-  if (config.kind === 'antigravity') {
-    const args = ['-p', prompt, '--output-format', 'json'];
-    if (mode === 'agent') args.push('--dangerously-skip-permissions');
-    if (sessionId) args.push('-r', sessionId);
-    if (model) args.push('--model', model);
-    const { stdout, stderr, code } = await runSpawn(exe, args, { cwd: repoRoot, timeoutMs });
+  const cliKind = info.kind;
+  const args = buildCliArgs(cliKind, {
+    prompt,
+    sessionId,
+    model,
+  });
+
+  if (cliKind === 'antigravity') {
+    const { stdout, stderr, code } = await runSpawn(exe, args, {
+      cwd: repoRoot,
+      timeoutMs,
+      signal: opts.signal,
+    });
     const parsed = parseLastJsonLine(stdout);
     if (parsed?.status === 'ERROR' || code !== 0) {
       throw new Error(String(parsed?.error || stderr.trim() || stdout.trim() || `agy 退出码 ${code}`));
@@ -293,19 +423,12 @@ export async function runCliHarnessTurn(opts: {
     };
   }
 
-  if (config.kind === 'deepseek-harness') {
-    const args = ['--profile', 'headless', '--json'];
-    if (sessionId) args.push('--session-id', sessionId);
-    if (mode === 'companion') {
-      args.push('--approval-policy', 'never');
-    } else {
-      args.push('--permission-mode', 'workspace-write', '--approval-policy', 'never');
-    }
-    args.push('-');
+  if (cliKind === 'deepseek-harness') {
     const { stdout, stderr, code } = await runSpawn(exe, args, {
       cwd: repoRoot,
       stdinText: prompt,
       timeoutMs,
+      signal: opts.signal,
     });
     const parsed = parseDshJsonl(stdout);
     if (parsed.error || (code !== 0 && !parsed.text)) {
@@ -317,33 +440,28 @@ export async function runCliHarnessTurn(opts: {
     };
   }
 
-  if (config.kind === 'claude-code') {
-    const args = ['-p', prompt, '--output-format', 'json'];
-    if (mode === 'companion') {
-      args.push('--tools', '');
-    } else {
-      args.push('--permission-mode', 'bypassPermissions');
-    }
-    if (sessionId) args.push('--resume', sessionId);
-    if (model) args.push('--model', model);
-    const { stdout, stderr, code } = await runSpawn(exe, args, { cwd: repoRoot, timeoutMs });
-    const parsed = parseLastJsonLine(stdout);
-    if (parsed?.is_error === true || code !== 0) {
-      throw new Error(String(parsed?.result || stderr.trim() || stdout.trim() || `claude 退出码 ${code}`));
+  if (cliKind === 'claude-code') {
+    const { stdout, stderr, code } = await runSpawn(exe, args, {
+      cwd: repoRoot,
+      timeoutMs,
+      signal: opts.signal,
+    });
+    const parsed = parseClaudeJsonOutput(stdout);
+    if (parsed.isError || code !== 0) {
+      throw new Error(String(parsed.text || stderr.trim() || `claude 退出码 ${code}`));
     }
     return {
-      text: typeof parsed?.result === 'string' ? parsed.result : stdout.trim(),
-      sessionId: typeof parsed?.session_id === 'string' ? parsed.session_id : sessionId,
+      text: parsed.text,
+      sessionId: parsed.sessionId ?? sessionId,
     };
   }
 
-  if (config.kind === 'codex') {
-    const args = ['exec', '--json'];
-    if (mode === 'companion') args.push('--sandbox', 'read-only');
-    else args.push('--full-auto');
-    if (model) args.push('--model', model);
-    args.push(prompt);
-    const { stdout, stderr, code } = await runSpawn(exe, args, { cwd: repoRoot, timeoutMs });
+  if (cliKind === 'codex') {
+    const { stdout, stderr, code } = await runSpawn(exe, args, {
+      cwd: repoRoot,
+      timeoutMs,
+      signal: opts.signal,
+    });
     if (code !== 0 && !stdout.trim()) {
       throw new Error(stderr.trim() || `codex 退出码 ${code}`);
     }
@@ -352,10 +470,11 @@ export async function runCliHarnessTurn(opts: {
   }
 
   // gemini-cli
-  const args = ['-p', prompt, '--output-format', 'json'];
-  if (mode === 'agent') args.push('--yolo');
-  if (model) args.push('--model', model);
-  const { stdout, stderr, code } = await runSpawn(exe, args, { cwd: repoRoot, timeoutMs });
+  const { stdout, stderr, code } = await runSpawn(exe, args, {
+    cwd: repoRoot,
+    timeoutMs,
+    signal: opts.signal,
+  });
   const parsed = parseLastJsonLine(stdout);
   if (code !== 0 && !parsed?.response) {
     throw new Error(String(parsed?.error || stderr.trim() || stdout.trim() || `gemini 退出码 ${code}`));

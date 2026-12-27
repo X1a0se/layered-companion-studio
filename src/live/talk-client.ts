@@ -32,6 +32,7 @@ export class TalkClient {
   private rest = 0;
   private stopped = false;
   private paused = false;
+  private skipGen = 0;
   state: TalkState = { playing: null, blocked: false, offline: false, caption: null };
 
   constructor(
@@ -91,6 +92,7 @@ export class TalkClient {
 
   /** Immediately interrupts the currently playing audio and lip-sync. */
   skipCurrent(): void {
+    this.skipGen++;
     clearTimeout(this.followerTimer);
     this.followerTimer = 0;
     const src = this.source;
@@ -103,6 +105,7 @@ export class TalkClient {
     const cur = this.cur;
     const wasVoice = this.curVoice;
     this.curVoice = false;
+    if (cur && !cur.begun) this.cur = null;
     this.driver.stopSpeaking();
     if (this.state.playing !== null) this.set({ playing: null });
     if (cur && wasVoice) void this.report(cur.id, { type: 'finished' });
@@ -197,6 +200,7 @@ export class TalkClient {
   }
 
   private async perform(item: NonNullable<TalkReply['item']>): Promise<void> {
+    const gen = this.skipGen;
     if (this.cur?.id !== item.id) this.cur = { id: item.id, name: item.name, ready: null, begun: false };
     const cur = this.cur;
     if (cur.begun) return;
@@ -206,6 +210,7 @@ export class TalkClient {
         if (item.sound) await this.report(item.id, { type: 'failed', reason: (e as Error).message });
         return;
       }
+      if (this.skipGen !== gen || this.stopped) return;
     }
     const loud = item.sound || (this.opt.sound === 'force' && this.allowed);
     if (!item.sound && item.elapsed === null) return; // follow the voice page
@@ -214,7 +219,7 @@ export class TalkClient {
       this.allowed = false;
       if (item.sound) return this.report(item.id, { type: 'blocked' });
     }
-    if (this.stopped) return;
+    if (this.skipGen !== gen || this.stopped) return;
     cur.begun = true;
     this.begin(cur, cur.ready, (item.elapsed ?? 0) / 1000, loud && this.allowed, item.sound);
   }

@@ -20,7 +20,6 @@ describe('Multi-profile API config migration & merging', () => {
   it('migrates legacy single-slot openai config without losing apiKey or model', () => {
     const legacy = {
       kind: 'openai-compatible' as const,
-      interactionMode: 'companion' as const,
       openai: {
         preset: 'openrouter',
         baseUrl: 'https://openrouter.ai/api/v1',
@@ -256,5 +255,77 @@ describe('Multi-protocol chat & /models fetching', () => {
     );
     expect(r3.models.length).toBeGreaterThan(0);
     expect(r3.warning).toBeTruthy();
+  });
+
+  it('adapts multimodal ChatContentPart[] across OpenAI, Anthropic, and Gemini protocols', async () => {
+    const sampleDataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+    const multimodalMessages = [
+      { role: 'system' as const, content: '你是视觉助手' },
+      {
+        role: 'user' as const,
+        content: [
+          { type: 'text' as const, text: '这张图里是什么？' },
+          { type: 'image_url' as const, url: sampleDataUrl, mimeType: 'image/png' },
+        ],
+      },
+    ];
+
+    // 1. OpenAI -> image_url
+    let openaiBody: Record<string, unknown> = {};
+    await runApiChatCompletion(
+      createDefaultApiProfile({ protocol: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: 'sk-test', model: 'gpt-4o' }),
+      multimodalMessages,
+      {
+        transport: async (req) => {
+          openaiBody = JSON.parse(req.body ?? '{}') as Record<string, unknown>;
+          return { status: 200, text: JSON.stringify({ choices: [{ message: { content: '这是一张图' } }] }) };
+        },
+      },
+    );
+    const oaMsgs = openaiBody.messages as Array<{ role: string; content: unknown }>;
+    expect(oaMsgs[0].content).toBe('你是视觉助手');
+    expect(oaMsgs[1].content).toEqual([
+      { type: 'text', text: '这张图里是什么？' },
+      { type: 'image_url', image_url: { url: sampleDataUrl } },
+    ]);
+
+    // 2. Anthropic -> image block (base64 source)
+    let anthropicBody: Record<string, unknown> = {};
+    await runApiChatCompletion(
+      createDefaultApiProfile({ protocol: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', apiKey: 'sk-ant', model: 'claude-sonnet-4-5' }),
+      multimodalMessages,
+      {
+        transport: async (req) => {
+          anthropicBody = JSON.parse(req.body ?? '{}') as Record<string, unknown>;
+          return { status: 200, text: JSON.stringify({ content: [{ type: 'text', text: '这是一张图' }] }) };
+        },
+      },
+    );
+    const antMsgs = anthropicBody.messages as Array<{ role: string; content: unknown }>;
+    expect(antMsgs[0].content).toEqual([
+      { type: 'text', text: '这张图里是什么？' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+    ]);
+
+    // 3. Gemini -> inlineData
+    let geminiBody: Record<string, unknown> = {};
+    await runApiChatCompletion(
+      createDefaultApiProfile({ protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', apiKey: 'AIza', model: 'gemini-2.5-flash' }),
+      multimodalMessages,
+      {
+        transport: async (req) => {
+          geminiBody = JSON.parse(req.body ?? '{}') as Record<string, unknown>;
+          return {
+            status: 200,
+            text: JSON.stringify({ candidates: [{ content: { parts: [{ text: '这是一张图' }] } }] }),
+          };
+        },
+      },
+    );
+    const gemContents = geminiBody.contents as Array<{ role: string; parts: unknown[] }>;
+    expect(gemContents[0].parts).toEqual([
+      { text: '这张图里是什么？' },
+      { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } },
+    ]);
   });
 });

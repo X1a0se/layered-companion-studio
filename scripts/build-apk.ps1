@@ -27,7 +27,7 @@ if (-not (Test-Path $apkSrc)) {
 Write-Host "[3/3] Copying signed APK to release/..."
 $releaseDir = Join-Path $studioDir 'release'
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-$out1 = Join-Path $releaseDir 'LayeredAvatarStudio-v1.0.0-release.apk'
+$out1 = Join-Path $releaseDir 'LayeredAvatarStudio-v1.1.0-release.apk'
 Copy-Item -Force $apkSrc $out1
 
 Get-Item $out1 | Select-Object FullName, @{N='SizeMB';E={[math]::Round($_.Length/1MB,2)}}

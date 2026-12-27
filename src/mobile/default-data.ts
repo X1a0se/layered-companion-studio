@@ -156,19 +156,47 @@ export const DEFAULT_MOTION_IDS = [
 ];
 
 const VALID_SWEAT = new Set(['big', 'small', 'both', 'off']);
+const INLINE_CUE_PAIR_RE = /^\s*(expr|expression|motion|sweat)\s*[:：]\s*([^,，\]\s]+)\s*$/i;
+const INLINE_CUE_TAG_GLOBAL_RE = /\[(\s*(?:expr|expression|motion|sweat)\s*[:：][^\]]*)\]\s*/gi;
+const PARTIAL_INLINE_CUE_TAIL_RE = /\[(?:\s*(?:e(?:x(?:p(?:r(?:e(?:s(?:s(?:i(?:o(?:n)?)?)?)?)?)?)?)?)?|m(?:o(?:t(?:i(?:o(?:n)?)?)?)?)?|s(?:w(?:e(?:a(?:t)?)?)?)?)?(?:\s*[:：][^\]]*)?)?$/i;
+
+function parseInlineCueTag(
+  body: string,
+  validExprs: Set<string>,
+  validMotions: Set<string>,
+  t = 0,
+): ParsedCue | null {
+  const parts = body.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+  if (parts.length === 0 || !parts.every(p => INLINE_CUE_PAIR_RE.test(p))) return null;
+  const cue: ParsedCue = { t };
+  for (const part of parts) {
+    const m = INLINE_CUE_PAIR_RE.exec(part);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const val = m[2].trim();
+    if ((key === 'expr' || key === 'expression') && validExprs.has(val)) cue.expression = val;
+    else if (key === 'motion' && validMotions.has(val)) cue.motion = val;
+    else if (key === 'sweat' && VALID_SWEAT.has(val)) cue.sweat = val as ParsedCue['sweat'];
+  }
+  return cue.expression || cue.motion || cue.sweat ? cue : null;
+}
 
 export function stripNarration(text: string): string {
   return text.replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/g, ' ').trim();
 }
 
 export function stripStreamingCues(rawText: string): string {
-  let text = rawText.replace(/<las-cues>[\s\S]*?<\/las-cues>/gi, '');
-  const openIdx = text.search(/<las-cues\b/i);
+  let text = rawText
+    .replace(/<las-cues>[\s\S]*?<\/las-cues>/gi, '')
+    .replace(/<las-detail>[\s\S]*?<\/las-detail>/gi, '');
+  const openIdx = text.search(/<las-(?:cues|detail)\b/i);
   if (openIdx >= 0) {
     text = text.slice(0, openIdx);
   } else {
-    text = text.replace(/<(?:l(?:a(?:s(?:-(?:c(?:u(?:e(?:s)?)?)?)?)?)?)?)?$/i, '');
+    text = text.replace(/<(?:l(?:a(?:s(?:-(?:c(?:u(?:e(?:s)?)?)?|d(?:e(?:t(?:a(?:i(?:l)?)?)?)?)?)?)?)?)?)?$/i, '');
   }
+  text = text.replace(INLINE_CUE_TAG_GLOBAL_RE, '');
+  text = text.replace(PARTIAL_INLINE_CUE_TAIL_RE, '');
   return text.trimEnd();
 }
 
@@ -199,33 +227,78 @@ export function parseAvatarReply(
   rawText: string,
   validExprList: string[] = DEFAULT_EXPRESSION_IDS,
   validMotionList: string[] = DEFAULT_MOTION_IDS,
-): { replyText: string; cues: ParsedCue[] } {
+): { replyText: string; detailMarkdown: string | null; cues: ParsedCue[] } {
   const validExprs = new Set(validExprList);
   const validMotions = new Set(validMotionList);
   const trimmed = rawText.trim();
 
-  const tagMatch = /<las-cues>\s*([\s\S]*?)\s*<\/las-cues>/i.exec(trimmed);
+  const detailBlocks: string[] = [];
+  const withoutDetail = trimmed
+    .replace(/<las-detail>\s*([\s\S]*?)\s*<\/las-detail>/gi, (_full, inner: string) => {
+      const clean = inner.trim();
+      if (clean) detailBlocks.push(clean);
+      return '';
+    })
+    .trim();
+  const extractedDetail = detailBlocks.length > 0 ? detailBlocks.join('\n\n') : null;
+
+  const inlineCues: ParsedCue[] = [];
+  let inlineCount = 0;
+  const withoutInline = withoutDetail.replace(INLINE_CUE_TAG_GLOBAL_RE, (_full, inner: string) => {
+    const parsed = parseInlineCueTag(inner, validExprs, validMotions, inlineCount * 2.0);
+    if (parsed) {
+      inlineCues.push(parsed);
+      inlineCount++;
+    }
+    return '';
+  }).trim();
+
+  const tagMatch = /<las-cues>\s*([\s\S]*?)\s*<\/las-cues>/i.exec(withoutInline);
   if (tagMatch) {
     let cues: ParsedCue[] = [];
     try { cues = sanitizeCues(JSON.parse(tagMatch[1]), validExprs, validMotions); } catch { cues = []; }
-    const cleanReply = trimmed.replace(tagMatch[0], '').trim();
-    return { replyText: cleanReply, cues: cues.length > 0 ? cues : defaultFallbackCue(validExprs, validMotions) };
+    const cleanReply = withoutInline.replace(tagMatch[0], '').trim();
+    return {
+      replyText: cleanReply,
+      detailMarkdown: extractedDetail,
+      cues: cues.length > 0 ? cues : (inlineCues.length > 0 ? inlineCues : defaultFallbackCue(validExprs, validMotions)),
+    };
   }
 
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
+  if (withoutInline !== withoutDetail) {
+    return {
+      replyText: withoutInline,
+      detailMarkdown: extractedDetail,
+      cues: inlineCues.length > 0 ? inlineCues : defaultFallbackCue(validExprs, validMotions),
+    };
+  }
+
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(withoutDetail);
+  const candidate = fenced ? fenced[1].trim() : withoutDetail;
   if (candidate.startsWith('{') && candidate.endsWith('}')) {
     try {
       const obj = JSON.parse(candidate) as Record<string, unknown>;
       const reply = (typeof obj.reply === 'string' && obj.reply.trim()) || (typeof obj.text === 'string' && obj.text.trim()) || '';
+      const jsonDetail =
+        (typeof obj.detailMarkdown === 'string' && obj.detailMarkdown.trim()) ||
+        (typeof obj.detail === 'string' && obj.detail.trim()) ||
+        null;
       if (reply) {
         const cues = sanitizeCues(obj.cues, validExprs, validMotions);
-        return { replyText: reply, cues: cues.length > 0 ? cues : defaultFallbackCue(validExprs, validMotions) };
+        return {
+          replyText: reply,
+          detailMarkdown: extractedDetail ?? jsonDetail,
+          cues: cues.length > 0 ? cues : defaultFallbackCue(validExprs, validMotions),
+        };
       }
     } catch { /* fall through */ }
   }
 
-  return { replyText: trimmed, cues: defaultFallbackCue(validExprs, validMotions) };
+  return {
+    replyText: withoutDetail,
+    detailMarkdown: extractedDetail,
+    cues: defaultFallbackCue(validExprs, validMotions),
+  };
 }
 
 export function buildCompanionStageProtocol(

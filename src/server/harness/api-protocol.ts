@@ -5,9 +5,20 @@
 import { findApiPreset } from './api-presets';
 import type { ApiModelOption, ApiProfile, ApiProtocol, ThinkingMode } from './types';
 
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image'; mimeType: string; data: string }
+  | { type: 'image_url'; url: string; mimeType?: string };
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
-  content: string;
+  content: string | ChatContentPart[];
+}
+
+export function parseDataUrl(url: string): { mimeType: string; data: string } | null {
+  const m = /^data:([^;]+);base64,([\s\S]+)$/i.exec(url.trim());
+  if (!m) return null;
+  return { mimeType: m[1].trim(), data: m[2].replace(/\s+/g, '') };
 }
 
 export interface ApiEndpoints {
@@ -280,26 +291,115 @@ interface PreparedRequest {
   usedThinkingParam: boolean;
 }
 
+function extractTextOnly(content: string | ChatContentPart[]): string {
+  if (typeof content === 'string') return content;
+  return content
+    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+    .map(p => p.text)
+    .join('\n');
+}
+
+function hasMessageContent(content: string | ChatContentPart[]): boolean {
+  if (typeof content === 'string') return content.trim().length > 0;
+  return content.some(p => (p.type === 'text' ? p.text.trim().length > 0 : true));
+}
+
+function mergeMessageContent(
+  a: string | ChatContentPart[],
+  b: string | ChatContentPart[],
+): string | ChatContentPart[] {
+  if (typeof a === 'string' && typeof b === 'string') {
+    return `${a}\n\n${b}`;
+  }
+  const partsA: ChatContentPart[] = typeof a === 'string' ? [{ type: 'text', text: a }] : a;
+  const partsB: ChatContentPart[] = typeof b === 'string' ? [{ type: 'text', text: b }] : b;
+  return [...partsA, ...partsB];
+}
+
+function formatOpenAiContent(content: string | ChatContentPart[]): string | Array<Record<string, unknown>> {
+  if (typeof content === 'string') return content;
+  return content.map(part => {
+    if (part.type === 'text') return { type: 'text', text: part.text };
+    if (part.type === 'image') {
+      return {
+        type: 'image_url',
+        image_url: { url: `data:${part.mimeType};base64,${part.data}` },
+      };
+    }
+    return { type: 'image_url', image_url: { url: part.url } };
+  });
+}
+
+function formatAnthropicContent(content: string | ChatContentPart[]): string | Array<Record<string, unknown>> {
+  if (typeof content === 'string') return content;
+  const blocks: Array<Record<string, unknown>> = [];
+  for (const part of content) {
+    if (part.type === 'text') {
+      if (part.text) blocks.push({ type: 'text', text: part.text });
+    } else if (part.type === 'image') {
+      blocks.push({
+        type: 'image',
+        source: { type: 'base64', media_type: part.mimeType, data: part.data },
+      });
+    } else {
+      const parsed = parseDataUrl(part.url);
+      if (parsed) {
+        blocks.push({
+          type: 'image',
+          source: { type: 'base64', media_type: parsed.mimeType, data: parsed.data },
+        });
+      } else {
+        blocks.push({
+          type: 'image',
+          source: { type: 'url', url: part.url },
+        });
+      }
+    }
+  }
+  return blocks.length > 0 ? blocks : '';
+}
+
+function formatGeminiParts(content: string | ChatContentPart[]): Array<Record<string, unknown>> {
+  if (typeof content === 'string') return [{ text: content }];
+  const parts: Array<Record<string, unknown>> = [];
+  for (const part of content) {
+    if (part.type === 'text') {
+      if (part.text) parts.push({ text: part.text });
+    } else if (part.type === 'image') {
+      parts.push({ inlineData: { mimeType: part.mimeType, data: part.data } });
+    } else {
+      const parsed = parseDataUrl(part.url);
+      if (parsed) {
+        parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.data } });
+      } else {
+        parts.push({ text: `[Image: ${part.url}]` });
+      }
+    }
+  }
+  return parts.length > 0 ? parts : [{ text: '' }];
+}
+
 function splitSystemAndTurns(messages: ChatMessage[]): {
   systemText: string;
-  turns: Array<{ role: 'user' | 'assistant'; content: string }>;
+  turns: Array<{ role: 'user' | 'assistant'; content: string | ChatContentPart[] }>;
 } {
   const systemParts: string[] = [];
-  const turns: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  const turns: Array<{ role: 'user' | 'assistant'; content: string | ChatContentPart[] }> = [];
 
   for (const msg of messages) {
-    const text = msg.content ?? '';
-    if (!text.trim()) continue;
+    const content = msg.content ?? '';
+    if (!hasMessageContent(content)) continue;
     if (msg.role === 'system') {
-      systemParts.push(text.trim());
+      const text = extractTextOnly(content).trim();
+      if (text) systemParts.push(text);
       continue;
     }
     const role = msg.role === 'assistant' ? 'assistant' : 'user';
     const prev = turns[turns.length - 1];
     if (prev && prev.role === role) {
-      prev.content = `${prev.content}\n\n${text}`;
+      prev.content = mergeMessageContent(prev.content, content);
     } else {
-      turns.push({ role, content: text });
+      turns.push({ role, content });
     }
   }
 
@@ -339,7 +439,10 @@ function buildProtocolRequest(
 
     const body: Record<string, unknown> = {
       model,
-      messages,
+      messages: messages.map(m => ({
+        role: m.role,
+        content: m.role === 'system' ? extractTextOnly(m.content) : formatOpenAiContent(m.content),
+      })),
       temperature,
       stream: opts.stream,
     };
@@ -382,7 +485,7 @@ function buildProtocolRequest(
     const body: Record<string, unknown> = {
       model,
       max_tokens: maxTokens,
-      messages: normalizedTurns.map(t => ({ role: t.role, content: t.content })),
+      messages: normalizedTurns.map(t => ({ role: t.role, content: formatAnthropicContent(t.content) })),
       stream: opts.stream,
     };
     if (systemText) body.system = systemText;
@@ -433,7 +536,7 @@ function buildProtocolRequest(
   const body: Record<string, unknown> = {
     contents: turns.map(t => ({
       role: t.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: t.content }],
+      parts: formatGeminiParts(t.content),
     })),
     generationConfig,
   };

@@ -6,19 +6,18 @@
 
 A local, Cubism-free WebGL2 layered Live2D avatar studio and AI voice companion derived from [ushifuton/layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio) (MIT, originally based on [shinshin86/mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio)).
 
-On top of the WebGL2 multi-part renderer, auto-rigging, physics sway, vowel lip-sync, and OBS transparent output, this project adds a **unified multi-harness AI bridge**, **Companion vs. Agent dual mode**, **visual model import & onboarding**, an **in-app Persona Studio**, and **three-tier long-term memory**.
+On top of the WebGL2 multi-part renderer, auto-rigging, physics sway, vowel lip-sync, and OBS transparent output, this project adds a **unified multi-harness AI bridge**, **visual model import & onboarding**, an **in-app Persona Studio**, and **three-tier long-term memory**.
 
 ---
 
 ## Highlights
 
 - **Multi-Harness Support Out of the Box**:
-  - **CLI Agents (Auto-Detected)**: Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), Gemini CLI (`gemini`)
-  - **Direct OpenAI-Compatible APIs**: One-click presets for DeepSeek, OpenAI, OpenRouter, SiliconFlow, Moonshot, Ollama (100% local), LM Studio, or any custom `/v1/chat/completions` endpoint
+  - **Local CLI Engines (Auto-Detected)**: Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), Gemini CLI (`gemini`)
+  - **Direct OpenAI / Claude / Gemini APIs**: One-click presets for DeepSeek, OpenAI, OpenRouter, SiliconFlow, Moonshot, Ollama (100% local), LM Studio, or any custom endpoint
   - **Custom CLI Adapter**: Plug in OpenCode, Aider, or your own CLI wrapper via command templates
-- **Dual Mode (User-Selectable)**:
-  - **🌸 Companion Mode (Default)**: The model outputs natural dialogue + `<las-cues>` expression/motion cues; the local server handles `edge-tts` synthesis, vowel lip-sync, and animations safely with zero shell permissions required.
-  - **💻 Desktop Assistant / Agent Mode (CLI Agents)**: Allows CLI agents to use their native tools (coding, file editing, commands) while speaking and animating in character.
+- **Pure Companion Voice Chat**:
+  - The model outputs natural dialogue + inline expression/motion cues; the local server handles `edge-tts` synthesis, vowel lip-sync, and animations safely with zero shell permissions required.
 - **Prominent Model Import & First-Launch Onboarding**:
   - Friendly onboarding screen when no models are installed yet.
   - **Drag-and-drop `.zip` import** with zip-slip validation & auto-packing, **one-click Flandre sample model download** (with `MODEL_LICENSE.md` confirmation), and a built-in **Single-Illustration-to-Model creation guide**.
@@ -59,14 +58,14 @@ Or run `npm run dev` and open `http://127.0.0.1:5183/` in your browser.
 
 ## Harness Matrix
 
-| Harness | Connection | Companion Mode | Agent Mode | Notes |
-| --- | --- | :---: | :---: | --- |
-| **Antigravity (`agy`)** | Local CLI auto-detect | ✅ | ✅ | Session resume & model selector |
-| **Claude Code (`claude`)** | Local CLI auto-detect | ✅ | ✅ | Tools disabled in Companion Mode |
-| **Codex CLI (`codex`)** | Local CLI auto-detect | ✅ | ✅ | Read-only sandbox in Companion Mode |
-| **Gemini CLI (`gemini`)** | Local CLI auto-detect | ✅ | ✅ | Multi-model support |
-| **OpenAI-Compatible API** | Direct HTTP | ✅ | — | DeepSeek, OpenAI, OpenRouter, Ollama, LM Studio, custom |
-| **Custom CLI** | Command template | ✅ | ✅ | Supports `stdin`, `{{prompt}}`, `{{model}}` |
+| Harness | Connection | Companion Chat | Notes |
+| --- | --- | :---: | --- |
+| **Antigravity (`agy`)** | Local CLI auto-detect | ✅ | Session resume & model selector |
+| **Claude Code (`claude`)** | Local CLI auto-detect | ✅ | Tools disabled for safety |
+| **Codex CLI (`codex`)** | Local CLI auto-detect | ✅ | Read-only sandbox |
+| **Gemini CLI (`gemini`)** | Local CLI auto-detect | ✅ | Multi-model support |
+| **OpenAI / Claude / Gemini API** | Direct HTTP | ✅ | DeepSeek, OpenAI, OpenRouter, Ollama, LM Studio, custom |
+| **Custom CLI** | Command template | ✅ | Supports `stdin`, `{{prompt}}`, `{{model}}` |
 
 > **Privacy**: Local API keys live strictly in `config/harness.local.json` (gitignored), and personal chat memories live in `memory/` (gitignored).
 

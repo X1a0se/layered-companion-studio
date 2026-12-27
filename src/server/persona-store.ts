@@ -330,7 +330,6 @@ export function createPersonaMiddleware(
             const resTurn = await runHarnessTurn({
               repoRoot: root,
               userPrompt: prompt,
-              modeOverride: 'companion',
               temperature: 0.85,
               timeoutMs: 90_000,
             });
@@ -391,7 +390,6 @@ export function createPersonaMiddleware(
             const resTurn = await runHarnessTurn({
               repoRoot: root,
               userPrompt: prompt,
-              modeOverride: 'companion',
               temperature: 0.7,
               timeoutMs: 60_000,
             });
@@ -461,7 +459,6 @@ export function createPersonaMiddleware(
             const resTurn = await runHarnessTurn({
               repoRoot: root,
               userPrompt: prompt,
-              modeOverride: 'companion',
               temperature: 0.88,
               timeoutMs: 90_000,
             });
@@ -503,7 +500,6 @@ export function createPersonaMiddleware(
             const resTurn = await runHarnessTurn({
               repoRoot: root,
               userPrompt: prompt,
-              modeOverride: 'companion',
               temperature: 0.9,
               timeoutMs: 45_000,
             });

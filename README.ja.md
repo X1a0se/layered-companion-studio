@@ -4,19 +4,18 @@
 
 # Layered Companion Studio · マルチ Harness 対応 AI デスクトップパートナー
 
-[ushifuton/layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio)（MIT License、[shinshin86/mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio) 派生）をベースに、**複数 AI Harness 対応**・**デスクトップパートナー／PC アシスタントのデュアルモード**・**わかりやすいモデル導入ガイド**・**アプリ内ペルソナ工房**・**長期記憶システム**を追加したローカル完結型 Live2D アバタースタジオです（Cubism Editor 不要）。
+[ushifuton/layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio)（MIT License、[shinshin86/mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio) 派生）をベースに、**複数 AI Harness 対応**・**わかりやすいモデル導入ガイド**・**アプリ内ペルソナ工房**・**長期記憶システム**を追加したローカル完結型 Live2D アバタースタジオです（Cubism Editor 不要）。
 
 ---
 
 ## 主な機能
 
 - **マルチ Harness 標準対応**：
-  - **主要 CLI Agent 自動検出**：Antigravity (`agy`)、Claude Code (`claude`)、OpenAI Codex (`codex`)、Gemini CLI (`gemini`)
-  - **OpenAI 互換 API 直接接続**：DeepSeek / OpenAI / OpenRouter / Ollama（完全ローカル）/ LM Studio などのワンクリックプリセット搭載
+  - **ローカル CLI エンジン自動検出**：Antigravity (`agy`)、Claude Code (`claude`)、OpenAI Codex (`codex`)、Gemini CLI (`gemini`)
+  - **OpenAI / Claude / Gemini API 直接接続**：DeepSeek / OpenAI / OpenRouter / Ollama（完全ローカル）/ LM Studio などのワンクリックプリセット搭載
   - **カスタム CLI アダプタ**：OpenCode / Aider / 独自 CLI コマンドをテンプレート指定で連携可能
-- **選べるデュアルモード**：
-  - **🌸 純粋デスクトップパートナーモード（既定）**：AI はセリフと `<las-cues>` 表情・モーション指示のみを出力し、ローカルサーバー側で安全に `edge-tts` 音声合成・口パク・演出を自動再生（シェル権限不要）。
-  - **💻 PC アシスタント / Agent モード（CLI 専用）**：CLI Agent のツール機能でコーディングやPC操作を手伝ってもらいつつ、キャラクターとして音声・表情付きで応答。
+- **純粋デスクトップパートナー会話**：
+  - AI はセリフと表情・モーション指示のみを出力し、ローカルサーバー側で安全に `edge-tts` 音声合成・口パク・演出を自動再生（シェル権限不要）。
 - **迷わないモデル導入 & 初回オンボーディング**：
   - モデル未導入時はエラー画面ではなく専用ウェルカム画面を表示。
   - **`.zip` モデルパッケージのドラッグ＆ドロップ導入**（安全性チェック＋自動パッキング）、**ライセンス同意付きフランドール公式サンプルモデルのワンクリック取得**、**1枚の立ち絵から自作モデルを作る手順ガイド**を内蔵。
@@ -57,14 +56,14 @@ npm run setup
 
 ## 対応 Harness 一覧
 
-| Harness | 接続方式 | パートナーモード | Agent モード | 備考 |
-| --- | --- | :---: | :---: | --- |
-| **Antigravity (`agy`)** | ローカル CLI 自動検出 | ✅ | ✅ | セッション継続・モデル切替対応 |
-| **Claude Code (`claude`)** | ローカル CLI 自動検出 | ✅ | ✅ | パートナーモードではツール無効化 |
-| **Codex CLI (`codex`)** | ローカル CLI 自動検出 | ✅ | ✅ | パートナーモードでは read-only |
-| **Gemini CLI (`gemini`)** | ローカル CLI 自動検出 | ✅ | ✅ | 複数モデル指定対応 |
-| **OpenAI 互換 API** | HTTP 直接接続 | ✅ | — | DeepSeek / OpenAI / OpenRouter / Ollama / LM Studio 等 |
-| **カスタム CLI** | コマンドテンプレート | ✅ | ✅ | `stdin`・`{{prompt}}`・`{{model}}` 対応 |
+| Harness | 接続方式 | パートナー会話 | 備考 |
+| --- | --- | :---: | --- |
+| **Antigravity (`agy`)** | ローカル CLI 自動検出 | ✅ | セッション継続・モデル切替対応 |
+| **Claude Code (`claude`)** | ローカル CLI 自動検出 | ✅ | ツール無効化で安全に動作 |
+| **Codex CLI (`codex`)** | ローカル CLI 自動検出 | ✅ | read-only サンドボックスで動作 |
+| **Gemini CLI (`gemini`)** | ローカル CLI 自動検出 | ✅ | 複数モデル指定対応 |
+| **OpenAI / Claude / Gemini API** | HTTP 直接接続 | ✅ | DeepSeek / OpenAI / OpenRouter / Ollama / LM Studio 等 |
+| **カスタム CLI** | コマンドテンプレート | ✅ | `stdin`・`{{prompt}}`・`{{model}}` 対応 |
 
 > **プライバシー保護**：API キーはローカルの `config/harness.local.json`（`.gitignore` 対象）、会話記憶は `memory/`（`.gitignore` 対象）にのみ保存され、Git へは一切コミットされません。
 

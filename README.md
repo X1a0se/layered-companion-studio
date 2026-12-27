@@ -6,19 +6,18 @@
 
 基于 [ushifuton/layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio)（MIT，派生自 [shinshin86/mesh-avatar-studio](https://github.com/shinshin86/mesh-avatar-studio)）深度增强的**本地多图层 Live2D 桌宠与 AI 语音互动工作室**（无需 Cubism Editor）。
 
-在保留 WebGL2 多层变形渲染、自动绑定、物理晃动、连续元音口型同步与 OBS 透明输出的基础上，新增了**多 Harness 统一适配层**、**纯粹桌宠 / 电脑助手双模式**、**可视化模型导入引导**、**应用内人设工坊**与**跨角色长期记忆系统**。
+在保留 WebGL2 多层变形渲染、自动绑定、物理晃动、连续元音口型同步与 OBS 透明输出的基础上，新增了**多 Harness 统一适配层**、**可视化模型导入引导**、**应用内人设工坊**与**跨角色长期记忆系统**。
 
 ---
 
 ## 核心特性
 
 - **多 Harness 开箱即用**：
-  - **主流 CLI Agent（自动探测）**：Antigravity (`agy`)、Claude Code (`claude`)、OpenAI Codex (`codex`)、Gemini CLI (`gemini`)
-  - **直连 OpenAI 兼容 API**：内置 DeepSeek、OpenAI、OpenRouter、硅基流动、Moonshot、Ollama（完全本地离线）、LM Studio 一键预设
+  - **本机 CLI 引擎（自动探测）**：Antigravity (`agy`)、Claude Code (`claude`)、OpenAI Codex (`codex`)、Gemini CLI (`gemini`)
+  - **直连 API（OpenAI / Claude / Gemini）**：内置 DeepSeek、OpenAI、OpenRouter、硅基流动、Moonshot、Ollama（完全本地离线）、LM Studio 一键预设
   - **自定义 CLI 命令适配器**：支持 OpenCode、Aider 或任意自研命令行工具
-- **双模式自由切换**：
-  - **🌸 纯粹桌宠陪聊模式（默认）**：模型输出自然台词与 `<las-cues>` 演出指令，由本地服务端统一驱动 `edge-tts` 语音、口型与表情动作，全 Harness 通用且无需开放电脑操作权限。
-  - **💻 电脑助手 / Agent 模式（CLI 专属）**：允许 CLI Agent 使用本机工具协助写代码、查资料或执行命令，同时以角色身份播报结果与演绎表情。
+- **纯粹桌宠语音陪聊**：
+  - 模型输出自然台词与内联表情/动作演出指令，由本地服务端统一驱动 `edge-tts` 语音、口型与表情动作，全 Harness 通用且无需开放电脑操作权限。
 - **醒目的模型导入与首次启动引导**：
   - 首次启动无模型时自动展示欢迎引导页，告别报错白屏。
   - 支持 **拖拽 `.zip` 模型包自动解压校验**、**带协议确认的一键下载官方芙兰示例模型**，以及内置 **「从单张立绘制作新模型」分步指南与提示词**。
@@ -63,8 +62,7 @@ npm run setup
    - 若尚未放入模型，页面会自动显示欢迎引导页（之后也可随时点击舞台左上角 **「📦 导入模型」**）。
    - 推荐先在 **「一键下载示例模型（芙兰）」** 中阅读并同意 `MODEL_LICENSE.md` 后一键拉取体验，或直接将 `.zip` 模型包拖入上传区。
 2. **配置 AI 引擎（Harness）**：
-   - 点击左上角 **「⚡ AI 引擎」**，选择本机已自动探测到的 CLI Agent，或切到 **「直连 OpenAI 兼容 API」** 填入 DeepSeek / OpenAI / Ollama 配置，点击 **「🧪 测试连接」** 即可。
-   - 按需在顶部切换 **「纯粹桌宠陪聊模式」** 或 **「电脑助手 / Agent 模式」**。
+   - 点击左上角 **「⚡ AI 引擎」**，选择本机已自动探测到的 CLI 引擎，或切到 **「直连 API」** 填入 DeepSeek / OpenAI / Ollama 配置，点击 **「🧪 测试连接」** 即可。
 3. **定制角色人设与声线**：
    - 点击左上角 **「🎭 人设工坊」**，可一键套用模板、填写引导表单，或输入一句话灵感让 AI 自动生成完整人设，点击 **「🔊 试听语音 & 预览表情」** 实时试听。
 
@@ -72,14 +70,14 @@ npm run setup
 
 ## 多 Harness 支持矩阵
 
-| Harness | 接入方式 | 纯粹桌宠模式 | 电脑助手 / Agent 模式 | 备注 |
-| --- | --- | :---: | :---: | --- |
-| **Antigravity (`agy`)** | 本机 CLI 自动探测 | ✅ | ✅ | 支持会话续接与多模型切换 |
-| **Claude Code (`claude`)** | 本机 CLI 自动探测 | ✅ | ✅ | 桌宠模式自动禁用工具保证安全 |
-| **Codex CLI (`codex`)** | 本机 CLI 自动探测 | ✅ | ✅ | 桌宠模式自动使用只读沙盒 |
-| **Gemini CLI (`gemini`)** | 本机 CLI 自动探测 | ✅ | ✅ | 支持多模型切换 |
-| **OpenAI 兼容 API** | HTTP 直连 | ✅ | — | 支持 DeepSeek / OpenAI / OpenRouter / 硅基流动 / Ollama / LM Studio |
-| **自定义 CLI** | 命令模板 | ✅ | ✅ | 支持 `stdin`、`{{prompt}}`、`{{model}}` |
+| Harness | 接入方式 | 语音陪聊支持 | 备注 |
+| --- | --- | :---: | --- |
+| **Antigravity (`agy`)** | 本机 CLI 自动探测 | ✅ | 支持会话续接与多模型切换 |
+| **Claude Code (`claude`)** | 本机 CLI 自动探测 | ✅ | 自动禁用工具保证安全 |
+| **Codex CLI (`codex`)** | 本机 CLI 自动探测 | ✅ | 自动使用只读沙盒 |
+| **Gemini CLI (`gemini`)** | 本机 CLI 自动探测 | ✅ | 支持多模型切换 |
+| **OpenAI / Claude / Gemini API** | HTTP 直连 | ✅ | 支持 DeepSeek / OpenAI / OpenRouter / 硅基流动 / Ollama / LM Studio |
+| **自定义 CLI** | 命令模板 | ✅ | 支持 `stdin`、`{{prompt}}`、`{{model}}` |
 
 > **隐私与安全**：API Key 仅保存在本机 `config/harness.local.json`（已加入 `.gitignore`），个人对话记忆仅保存在本机 `memory/`（已加入 `.gitignore`），绝不上传至 Git。
 

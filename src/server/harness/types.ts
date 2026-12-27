@@ -7,8 +7,6 @@ export type HarnessKind =
   | 'openai-compatible'
   | 'custom-cli';
 
-export type InteractionMode = 'companion' | 'agent';
-
 export type ApiProtocol = 'openai' | 'anthropic' | 'gemini';
 
 export type ThinkingMode = 'default' | 'off' | 'low' | 'medium' | 'high';
@@ -53,7 +51,6 @@ export interface CustomCliSettings {
 
 export interface GlobalHarnessConfig {
   kind: HarnessKind;
-  interactionMode: InteractionMode;
   cliModel: string;
   summaryModel: string;
   /** Synchronized view of the active API profile (backward-compatible). */
@@ -65,7 +62,6 @@ export interface GlobalHarnessConfig {
 
 export interface SanitizedHarnessConfig {
   kind: HarnessKind;
-  interactionMode: InteractionMode;
   cliModel: string;
   summaryModel: string;
   openai: Omit<OpenAiHarnessSettings, 'apiKey'> & {
@@ -84,7 +80,6 @@ export interface DetectedCliInfo {
   detected: boolean;
   resolvedPath: string | null;
   installHint: string;
-  supportsAgentMode: boolean;
   supportsResume: boolean;
   defaultModels: string[];
 }

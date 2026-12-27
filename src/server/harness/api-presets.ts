@@ -6,7 +6,6 @@ import type {
   ApiProtocol,
   GlobalHarnessConfig,
   HarnessKind,
-  InteractionMode,
   OpenAiHarnessSettings,
   SanitizedApiProfile,
   SanitizedHarnessConfig,
@@ -225,7 +224,6 @@ export function defaultHarnessConfig(defaultKind: HarnessKind = 'antigravity'): 
   const firstProfile = createDefaultApiProfile();
   return {
     kind: defaultKind,
-    interactionMode: 'companion',
     cliModel: '',
     summaryModel: '',
     openai: profileToLegacyOpenAi(firstProfile),
@@ -283,8 +281,6 @@ export function normalizeHarnessConfig(
   if (!raw || typeof raw !== 'object') return def;
 
   const kind = VALID_HARNESS_KINDS.includes(raw.kind as HarnessKind) ? (raw.kind as HarnessKind) : def.kind;
-  const interactionMode: InteractionMode =
-    kind === 'openai-compatible' ? 'companion' : (raw.interactionMode === 'agent' ? 'agent' : 'companion');
 
   let apiProfiles: ApiProfile[] = [];
   if (Array.isArray(raw.apiProfiles) && raw.apiProfiles.length > 0) {
@@ -329,7 +325,6 @@ export function normalizeHarnessConfig(
 
   return {
     kind,
-    interactionMode,
     cliModel: typeof raw.cliModel === 'string' ? raw.cliModel : def.cliModel,
     summaryModel: typeof raw.summaryModel === 'string' ? raw.summaryModel : def.summaryModel,
     openai: profileToLegacyOpenAi(activeProfile),
@@ -364,7 +359,6 @@ export interface ApiProfilePatch extends Partial<ApiProfile> {
 
 export interface HarnessConfigPatch {
   kind?: HarnessKind;
-  interactionMode?: InteractionMode;
   cliModel?: string;
   summaryModel?: string;
   openai?: Partial<OpenAiHarnessSettings> & { clearApiKey?: boolean };
@@ -448,18 +442,9 @@ export function mergeHarnessConfigPure(cur: GlobalHarnessConfig, patch: HarnessC
   nextActiveId = activeProfile.id;
 
   const nextKind = patch.kind && VALID_HARNESS_KINDS.includes(patch.kind) ? patch.kind : cur.kind;
-  const nextMode: InteractionMode =
-    nextKind === 'openai-compatible'
-      ? 'companion'
-      : (patch.interactionMode === 'agent'
-          ? 'agent'
-          : patch.interactionMode === 'companion'
-            ? 'companion'
-            : cur.interactionMode);
 
   return {
     kind: nextKind,
-    interactionMode: nextMode,
     cliModel: patch.cliModel !== undefined ? patch.cliModel.trim() : cur.cliModel,
     summaryModel: patch.summaryModel !== undefined ? patch.summaryModel.trim() : cur.summaryModel,
     openai: profileToLegacyOpenAi(activeProfile),
@@ -495,7 +480,6 @@ export function sanitizeHarnessConfigPure(cfg: GlobalHarnessConfig): SanitizedHa
   const active = getActiveApiProfile(cfg);
   return {
     kind: cfg.kind,
-    interactionMode: cfg.interactionMode,
     cliModel: cfg.cliModel,
     summaryModel: cfg.summaryModel,
     openai: {

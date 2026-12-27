@@ -217,6 +217,23 @@ const TUNING_SLIDERS: { key: NumericAutoRigKey; min: number; max: number; step: 
   { key: 'eyeSmileShut', min: 0.3, max: 0.8, step: 0.02 },
 ];
 
+interface ChatAttachmentItem {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  path?: string;
+  dataUrl?: string;
+  previewUrl?: string;
+  uploading?: boolean;
+}
+
+function formatShortSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes}B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+}
+
 export function PreviewApp({ model }: { model: string }) {
   const canHop = !NO_HOP.includes(model);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -296,9 +313,12 @@ export function PreviewApp({ model }: { model: string }) {
   const voiceAudio = useRef<HTMLAudioElement>(null);
   const voiceInput = useRef<HTMLInputElement>(null);
   const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatFileInputRef = useRef<HTMLInputElement>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const lastFailedMsgRef = useRef<string | null>(null);
   const lastSentMsgRef = useRef<string | null>(null);
+  const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([]);
+  const [chatDragOver, setChatDragOver] = useState(false);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -322,7 +342,7 @@ export function PreviewApp({ model }: { model: string }) {
   const [memoryUpdating, setMemoryUpdating] = useState(false);
   const [modelSaveStatus, setModelSaveStatus] = useState('');
   const [harnessKind, setHarnessKind] = useState('antigravity');
-  const [interactionMode, setInteractionMode] = useState<'companion' | 'agent'>('companion');
+  const [busyElapsedSec, setBusyElapsedSec] = useState(0);
   const [importOpen, setImportOpen] = useState(false);
   const [personaOpen, setPersonaOpen] = useState(false);
   const [harnessOpen, setHarnessOpen] = useState(false);
@@ -349,8 +369,25 @@ export function PreviewApp({ model }: { model: string }) {
   const [chatterStatus, setChatterStatus] = useState('');
   const [chatterPreviewOpen, setChatterPreviewOpen] = useState(false);
   const recentChatterTextsRef = useRef<string[]>([]);
+  const stageEventsRef = useRef<Array<{ ts: string; kind: 'chatter' | 'pomodoro' | 'headpat'; text: string }>>([]);
+  const lastHeadpatEventAtRef = useRef<number>(0);
   const silentCaptionTimerRef = useRef<number | null>(null);
   const lastActivityAtRef = useRef<number>(Date.now());
+
+  const pushStageEvent = useCallback((kind: 'chatter' | 'pomodoro' | 'headpat', rawText: string) => {
+    const text = rawText.replace(/\r?\n/g, ' ').trim().slice(0, 200);
+    if (!text) return;
+    const nowMs = Date.now();
+    if (kind === 'headpat') {
+      if (nowMs - lastHeadpatEventAtRef.current < 5000) return;
+      lastHeadpatEventAtRef.current = nowMs;
+    }
+    const validPrev = stageEventsRef.current.filter(e => {
+      const t = Date.parse(e.ts);
+      return !Number.isNaN(t) && nowMs - t <= 10 * 60_000;
+    });
+    stageEventsRef.current = [...validPrev, { ts: new Date(nowMs).toISOString(), kind, text }].slice(-3);
+  }, []);
 
   const [pomoSettings, setPomoSettings] = useState<PomodoroSettings>(DEFAULT_POMODORO_SETTINGS);
   const pomoSettingsRef = useRef(pomoSettings);
@@ -476,7 +513,6 @@ export function PreviewApp({ model }: { model: string }) {
         turnsInSession?: number;
         memoryUpdating?: boolean;
         harnessKind?: string;
-        interactionMode?: 'companion' | 'agent';
       };
       if (typeof d.chatModel === 'string') setChatModel(d.chatModel);
       if (typeof d.summaryModel === 'string') setSummaryModel(d.summaryModel);
@@ -484,7 +520,6 @@ export function PreviewApp({ model }: { model: string }) {
       if (typeof d.turnsInSession === 'number') setChatTurns(d.turnsInSession);
       if (typeof d.memoryUpdating === 'boolean') setMemoryUpdating(d.memoryUpdating);
       if (typeof d.harnessKind === 'string') setHarnessKind(d.harnessKind);
-      if (d.interactionMode === 'agent' || d.interactionMode === 'companion') setInteractionMode(d.interactionMode);
     } catch {
       // ignore if dev server unavailable
     }
@@ -494,6 +529,130 @@ export function PreviewApp({ model }: { model: string }) {
     if (!SHOW_UI) return;
     void refreshChatStatus();
   }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const removeAttachment = useCallback((id: string) => {
+    setAttachments(prev => {
+      const target = prev.find(a => a.id === id);
+      if (target?.previewUrl && target.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter(a => a.id !== id);
+    });
+  }, []);
+
+  const uploadChatFiles = useCallback(async (files: File[]) => {
+    if (files.length === 0) return;
+    const isLocalMobile = isMobileStandaloneMode() && !remoteModeActive;
+    const MAX_BYTES = 20 * 1024 * 1024;
+
+    for (const file of files) {
+      if (file.size > MAX_BYTES) {
+        setChatError(`文件「${file.name}」超过 20MB 上限`);
+        continue;
+      }
+      const mime = file.type || 'application/octet-stream';
+      const isImage = mime.startsWith('image/');
+      const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      if (isLocalMobile) {
+        const dataUrl = await new Promise<string>((resolveUrl, rejectUrl) => {
+          const reader = new FileReader();
+          reader.onload = () => resolveUrl(String(reader.result || ''));
+          reader.onerror = () => rejectUrl(new Error('读取文件失败'));
+          reader.readAsDataURL(file);
+        }).catch(err => {
+          setChatError((err as Error).message);
+          return '';
+        });
+        if (!dataUrl) continue;
+        setAttachments(prev => [
+          ...prev,
+          {
+            id: tempId,
+            name: file.name || 'image.png',
+            mime,
+            size: file.size,
+            dataUrl,
+            previewUrl: isImage ? dataUrl : undefined,
+          },
+        ]);
+        continue;
+      }
+
+      const previewUrl = isImage ? URL.createObjectURL(file) : undefined;
+      setAttachments(prev => [
+        ...prev,
+        { id: tempId, name: file.name || 'upload.bin', mime, size: file.size, previewUrl, uploading: true },
+      ]);
+
+      try {
+        const qs = new URLSearchParams({
+          name: file.name || 'upload.bin',
+          mime,
+        });
+        const r = await fetch(`/__chat/${model}/upload?${qs.toString()}`, {
+          method: 'POST',
+          headers: {
+            'X-LAS-Chat': '1',
+            'Content-Type': mime,
+          },
+          body: file,
+        });
+        const data = (await r.json().catch(() => ({}))) as {
+          id?: string;
+          name?: string;
+          mime?: string;
+          size?: number;
+          path?: string;
+          dataUrl?: string;
+          error?: string;
+        };
+        if (!r.ok) {
+          throw new Error(data.error || `上传失败 (HTTP ${r.status})`);
+        }
+        setAttachments(prev =>
+          prev.map(item =>
+            item.id === tempId
+              ? {
+                  id: data.id || tempId,
+                  name: data.name || file.name || 'upload.bin',
+                  mime: data.mime || mime,
+                  size: typeof data.size === 'number' ? data.size : file.size,
+                  path: data.path,
+                  dataUrl: data.dataUrl,
+                  previewUrl,
+                  uploading: false,
+                }
+              : item,
+          ),
+        );
+      } catch (err) {
+        if (previewUrl && previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+        setAttachments(prev => prev.filter(item => item.id !== tempId));
+        setChatError((err as Error).message || '文件上传失败');
+      }
+    }
+  }, [model, remoteModeActive]);
+
+  const handleChatPaste = useCallback((e: React.ClipboardEvent<HTMLInputElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items || items.length === 0) return;
+    const files: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) {
+          const named = f.name ? f : new File([f], `paste-${Date.now()}.png`, { type: f.type || 'image/png' });
+          files.push(named);
+        }
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault();
+      void uploadChatFiles(files);
+    }
+  }, [uploadChatFiles]);
 
   // Load persisted local studio settings from config/studio-settings.local.json on startup
   useEffect(() => {
@@ -667,10 +826,29 @@ export function PreviewApp({ model }: { model: string }) {
   };
 
   const abortChat = () => {
+    void fetch(`/__chat/${model}/abort`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-LAS-Chat': '1' },
+      body: '{}',
+      keepalive: true,
+    }).catch(() => {});
     chatAbortRef.current?.abort();
     chatAbortRef.current = null;
+    skipSpeech();
     setStreamingCaption(null);
   };
+
+  useEffect(() => {
+    if (!chatBusy) {
+      setBusyElapsedSec(0);
+      return;
+    }
+    setBusyElapsedSec(0);
+    const id = window.setInterval(() => {
+      setBusyElapsedSec(s => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [chatBusy]);
 
   const stopVoiceInput = () => {
     if (micHoldTimerRef.current !== null) {
@@ -788,23 +966,35 @@ export function PreviewApp({ model }: { model: string }) {
     }
   };
 
-  const sendChat = async (overrideMsg?: string) => {
-    const msg = (overrideMsg ?? chatInput).trim();
-    if (!msg || chatBusy) return;
+  const sendChat = async (overrideMsg?: string, sendOpts?: { regenerate?: boolean }) => {
+    const isRegenerate = sendOpts?.regenerate === true;
+    const msg = isRegenerate ? '' : (overrideMsg ?? chatInput).trim();
+    const readyAttachments = isRegenerate ? [] : attachments.filter(a => !a.uploading);
+    if (!isRegenerate && attachments.some(a => a.uploading)) return;
+    if ((!isRegenerate && !msg && readyAttachments.length === 0) || chatBusy) return;
     if (micListening) stopVoiceInput();
+    if (isRegenerate) skipSpeech();
     if (streamingClearTimerRef.current !== null) {
       window.clearTimeout(streamingClearTimerRef.current);
       streamingClearTimerRef.current = null;
     }
-    lastSentMsgRef.current = msg;
+    const sentAttachments = readyAttachments;
+    const displayUserMsg = isRegenerate
+      ? (lastUserMessage ?? talk?.caption?.userText ?? '')
+      : (msg || `[附件: ${sentAttachments.map(a => a.name).join(', ')}]`);
+
+    if (!isRegenerate) lastSentMsgRef.current = msg;
     lastFailedMsgRef.current = null;
     const prevUserMessage = lastUserMessage;
-    setLastUserMessage(msg);
+    if (displayUserMsg) setLastUserMessage(displayUserMsg);
     const ac = new AbortController();
     chatAbortRef.current = ac;
     setChatBusy(true);
     setChatError(null);
-    setChatInput('');
+    if (!isRegenerate) {
+      setChatInput('');
+      setAttachments([]);
+    }
 
     const handleFinalPayload = (data: {
       turnsInSession?: number;
@@ -821,7 +1011,7 @@ export function PreviewApp({ model }: { model: string }) {
           const fallbackCaption = {
             text: fallbackText,
             ...(typeof data.speaker === 'string' && data.speaker.trim() ? { speaker: data.speaker.trim() } : {}),
-            userText: msg,
+            userText: displayUserMsg,
             textOnly: true,
           };
           if (talkClientRef.current) {
@@ -844,6 +1034,38 @@ export function PreviewApp({ model }: { model: string }) {
       }
     };
 
+    const nowMs = Date.now();
+    const pendingStageEvents = isRegenerate
+      ? []
+      : stageEventsRef.current
+          .filter(e => {
+            const t = Date.parse(e.ts);
+            return !Number.isNaN(t) && nowMs - t <= 10 * 60_000;
+          })
+          .slice(-3);
+    if (!isRegenerate) stageEventsRef.current = [];
+
+    const requestBody: Record<string, unknown> = {
+      message: msg,
+      stream: true,
+    };
+    if (isRegenerate) {
+      requestBody.regenerate = true;
+    }
+    if (pendingStageEvents.length > 0 && !isRegenerate) {
+      requestBody.stageEvents = pendingStageEvents;
+    }
+    if (sentAttachments.length > 0) {
+      requestBody.attachments = sentAttachments.map(a => ({
+        id: a.id,
+        name: a.name,
+        mime: a.mime,
+        size: a.size,
+        ...(a.path ? { path: a.path } : {}),
+        ...(a.dataUrl ? { dataUrl: a.dataUrl } : {}),
+      }));
+    }
+
     try {
       const r = await fetch(`/__chat/${model}/send`, {
         method: 'POST',
@@ -852,7 +1074,7 @@ export function PreviewApp({ model }: { model: string }) {
           Accept: 'text/event-stream, application/json',
           'X-LAS-Chat': '1',
         },
-        body: JSON.stringify({ message: msg, stream: true }),
+        body: JSON.stringify(requestBody),
         signal: ac.signal,
       });
 
@@ -876,11 +1098,11 @@ export function PreviewApp({ model }: { model: string }) {
 
           if (evtName === 'start') {
             const speaker = typeof payload.speaker === 'string' ? payload.speaker : undefined;
-            setStreamingCaption({ text: '', speaker, userText: msg });
+            setStreamingCaption({ text: '', speaker, userText: displayUserMsg });
           } else if (evtName === 'delta' || evtName === 'text_done') {
             const text = typeof payload.text === 'string' ? payload.text : '';
             const speaker = typeof payload.speaker === 'string' ? payload.speaker : undefined;
-            setStreamingCaption({ text, speaker, userText: msg });
+            setStreamingCaption({ text, speaker, userText: displayUserMsg });
           } else if (evtName === 'done') {
             receivedDone = true;
             handleFinalPayload({
@@ -896,6 +1118,7 @@ export function PreviewApp({ model }: { model: string }) {
             lastFailedMsgRef.current = msg;
             setChatError(typeof payload.error === 'string' ? payload.error : t.sendFailedHttp(500));
             setChatInput(msg);
+            if (sentAttachments.length > 0) setAttachments(sentAttachments);
           }
         };
 
@@ -926,6 +1149,7 @@ export function PreviewApp({ model }: { model: string }) {
         lastFailedMsgRef.current = msg;
         setChatError(data.error || t.sendFailedHttp(r.status));
         setChatInput(msg);
+        if (sentAttachments.length > 0) setAttachments(sentAttachments);
       } else {
         handleFinalPayload(data);
       }
@@ -934,10 +1158,12 @@ export function PreviewApp({ model }: { model: string }) {
       setLastUserMessage(prevUserMessage);
       if ((e as Error).name === 'AbortError') {
         setChatInput(cur => cur || msg);
+        if (sentAttachments.length > 0) setAttachments(sentAttachments);
       } else {
         lastFailedMsgRef.current = msg;
         setChatError(t.chatServiceUnreachable((e as Error).message));
         setChatInput(msg);
+        if (sentAttachments.length > 0) setAttachments(sentAttachments);
       }
     } finally {
       if (chatAbortRef.current === ac) chatAbortRef.current = null;
@@ -1162,13 +1388,21 @@ export function PreviewApp({ model }: { model: string }) {
     return () => { alive = false; };
   }, [model, personaOpen]);
 
+  useEffect(() => {
+    stageEventsRef.current = [];
+    lastHeadpatEventAtRef.current = 0;
+  }, [model]);
+
   // Perform a companion stage line (ephemeral: never written to chat history or memory)
   const performCompanionLine = useCallback(async (
     line: ChatterLine,
-    opts: { silent?: boolean } = {},
+    opts: { silent?: boolean; stageKind?: 'chatter' | 'pomodoro' } = {},
   ) => {
     const speaker = model === 'flandre' ? '芙兰朵露' : model;
     recentChatterTextsRef.current = [...recentChatterTextsRef.current.slice(-7), line.text];
+    if (opts.stageKind) {
+      pushStageEvent(opts.stageKind, line.text);
+    }
 
     const showSilent = () => {
       if (line.expression && line.expression in EXPRESSIONS) {
@@ -1210,7 +1444,7 @@ export function PreviewApp({ model }: { model: string }) {
     } catch {
       showSilent();
     }
-  }, [driver, model]);
+  }, [driver, model, pushStageEvent]);
 
   const triggerIdleChatter = useCallback(async (force = false) => {
     if (chatterBusyRef.current) return;
@@ -1247,7 +1481,7 @@ export function PreviewApp({ model }: { model: string }) {
         chosen = pickNextChatterLine(pool, getCurrentTimeSlot(), recentChatterTextsRef.current);
       }
       if (chosen) {
-        await performCompanionLine(chosen, { silent: idleChatterRef.current.silent });
+        await performCompanionLine(chosen, { silent: idleChatterRef.current.silent, stageKind: 'chatter' });
       }
     } finally {
       chatterBusyRef.current = false;
@@ -1350,7 +1584,16 @@ export function PreviewApp({ model }: { model: string }) {
   }, []);
 
   const speakPomodoroEvent = useCallback((event: PomodoroDialogueEvent, delayMs = 0) => {
-    if (!pomoSettingsRef.current.voiceEnabled) return;
+    if (!pomoSettingsRef.current.voiceEnabled) {
+      const silentFallback: Record<PomodoroDialogueEvent, string> = {
+        'focus-start': '番茄钟专注开始了',
+        'focus-complete': '刚刚完成了一轮番茄钟专注，进入休息时间',
+        'break-complete': '番茄钟休息结束了，准备继续加油',
+        'focus-abandon': '提前结束了本轮番茄钟专注',
+      };
+      pushStageEvent('pomodoro', silentFallback[event]);
+      return;
+    }
     if (pomoVoiceTimerRef.current !== null) {
       window.clearTimeout(pomoVoiceTimerRef.current);
       pomoVoiceTimerRef.current = null;
@@ -1358,14 +1601,14 @@ export function PreviewApp({ model }: { model: string }) {
     const trigger = () => {
       pomoVoiceTimerRef.current = null;
       const line = pickPomodoroLine(model, event, langRef.current, recentChatterTextsRef.current);
-      void performCompanionLine(line, { silent: false });
+      void performCompanionLine(line, { silent: false, stageKind: 'pomodoro' });
     };
     if (delayMs > 0) {
       pomoVoiceTimerRef.current = window.setTimeout(trigger, delayMs);
     } else {
       trigger();
     }
-  }, [model, performCompanionLine]);
+  }, [model, performCompanionLine, pushStageEvent]);
 
   const previewPomodoroChime = useCallback((preset?: PomodoroChimePreset) => {
     playPomoSound('start', preset, true);
@@ -2324,6 +2567,9 @@ export function PreviewApp({ model }: { model: string }) {
 
     const pool = getTouchReactions(model, model === 'flandre' ? '芙兰朵露' : model)[zone];
     const pick = pool[Math.floor(Math.random() * pool.length)];
+    if (zone === 'head') {
+      pushStageEvent('headpat', pick.text || '用户轻轻摸了摸我的头');
+    }
     const firstCue = pick.cues[0] as { t: number; expression?: string; motion?: string; sweat?: 'small' | 'big' | 'both' | 'off' } | undefined;
     if (firstCue?.expression) {
       setExpr(firstCue.expression);
@@ -2467,6 +2713,9 @@ export function PreviewApp({ model }: { model: string }) {
         hp.travel = dtMs < 450 ? Math.min(240, hp.travel + stepDist) : 0;
 
         if (hp.travel >= 45 || hp.active) {
+          if (!hp.active) {
+            pushStageEvent('headpat', '用户轻轻抚摸了我的头');
+          }
           hp.active = true;
           setHeadpatCursor('active');
           const velX = Math.max(-1, Math.min(1, dx / 22));
@@ -2515,9 +2764,12 @@ export function PreviewApp({ model }: { model: string }) {
         dismissCaption();
       } else if (isClick) {
         driver.triggerHeadpatPulse(hit.localX * 0.7);
+        pushStageEvent('headpat', '用户轻轻摸了摸我的头');
         if (e.pointerType === 'touch' || isMobileStandaloneMode()) {
           triggerTouchZoneReaction(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
         }
+      } else if (act.moved && act.dist >= 12) {
+        pushStageEvent('headpat', '用户轻轻抚摸了我的头');
       }
       if (e.pointerType === 'touch') {
         setHeadpatCursor('none');
@@ -2760,7 +3012,7 @@ export function PreviewApp({ model }: { model: string }) {
               {t.chatHistory}
             </button>
             <button type="button" data-tour="harness" className="toolbar-btn" onClick={() => setHarnessOpen(true)} title={t.openHarnessSettings}>
-              ⚡ {harnessKind === 'openai-compatible' ? 'API' : harnessKind} · {interactionMode === 'agent' ? t.agentMode : t.companionMode}
+              ⚡ {harnessKind === 'openai-compatible' ? 'API' : harnessKind}
             </button>
             <div className="lang-switch" role="group" aria-label="Language">
               {UI_LANGUAGES.map(l => (
@@ -2881,6 +3133,19 @@ export function PreviewApp({ model }: { model: string }) {
                   {Boolean(activeCaption.textOnly) && (
                     <span className="dialogue-text-only-hint">{t.textOnlyCaptionHint}</span>
                   )}
+                  {!chatBusy && !isStreaming && !isMobileStandaloneMode() && (
+                    <button
+                      type="button"
+                      className="mini dialogue-regen-btn"
+                      title="删除最后一条回复并重新生成"
+                      onClick={e => {
+                        e.stopPropagation();
+                        void sendChat(undefined, { regenerate: true });
+                      }}
+                    >
+                      ↻ 重新生成
+                    </button>
+                  )}
                   {talk?.playing ? (
                     <button
                       type="button"
@@ -2902,91 +3167,169 @@ export function PreviewApp({ model }: { model: string }) {
         {SHOW_CHAT && (
           <form
             data-tour="chat"
-            className="chat-bar"
+            className={`chat-bar${chatDragOver ? ' drag-over' : ''}${attachments.length > 0 ? ' has-meta' : ''}`}
             onPointerDown={e => e.stopPropagation()}
             onWheel={e => e.stopPropagation()}
+            onDragOver={e => {
+              if (e.dataTransfer.types.includes('Files')) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!chatDragOver) setChatDragOver(true);
+              }
+            }}
+            onDragLeave={e => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setChatDragOver(false);
+              }
+            }}
+            onDrop={e => {
+              if (e.dataTransfer.types.includes('Files')) {
+                e.preventDefault();
+                e.stopPropagation();
+                setChatDragOver(false);
+                void uploadChatFiles(Array.from(e.dataTransfer.files));
+              }
+            }}
             onSubmit={e => { e.preventDefault(); void sendChat(); }}
           >
-            {speechSupported && (
-              <button
-                type="button"
-                className={`chat-mic${micListening ? ' recording' : ''}`}
-                disabled={chatBusy}
-                aria-pressed={micListening}
-                aria-label={micListening ? t.micStopTitle : t.micStartTitle}
-                title={micListening ? t.micStopTitle : t.micStartTitle}
-                onPointerDown={isNativeAndroid() ? undefined : onMicPointerDown}
-                onPointerUp={isNativeAndroid() ? undefined : onMicPointerUp}
-                onPointerCancel={isNativeAndroid() ? undefined : onMicPointerUp}
-                onClick={e => {
-                  if (isNativeAndroid()) {
-                    if (!micListening) startVoiceInput();
-                    return;
-                  }
-                  // Keyboard activation fallback (Enter/Space) when pointer events don't fire
-                  if (e.detail === 0) {
-                    if (micListening) stopVoiceInput();
-                    else startVoiceInput();
-                  }
-                }}
-              >
-                {micListening ? '🎙️' : '🎤'}
-              </button>
+            {attachments.length > 0 && (
+              <div className="chat-chips-row">
+                {attachments.map(att => (
+                  <span key={att.id} className={`chat-chip att-chip${att.uploading ? ' uploading' : ''}`} title={`${att.name} (${formatShortSize(att.size)})`}>
+                    {att.previewUrl ? (
+                      <img src={att.previewUrl} alt="" className="chat-chip-thumb" />
+                    ) : (
+                      <span className="chat-chip-icon">📎</span>
+                    )}
+                    <span className="chat-chip-name">{att.name}</span>
+                    <span className="chat-chip-size">{att.uploading ? '上传中…' : formatShortSize(att.size)}</span>
+                    <button
+                      type="button"
+                      className="chat-chip-remove"
+                      aria-label={`移除 ${att.name}`}
+                      onClick={() => removeAttachment(att.id)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
             )}
-            <input
-              ref={chatInputRef}
-              type="text"
-              className="chat-input"
-              value={chatInput}
-              disabled={chatBusy}
-              placeholder={micListening ? t.micListening : chatBusy ? t.chatThinking : (isMobileStandaloneMode() ? '和芙兰聊点什么…' : t.chatPlaceholder)}
-              onChange={e => setChatInput(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'ArrowUp' && !chatInput && lastSentMsgRef.current) {
-                  e.preventDefault();
-                  setChatInput(lastSentMsgRef.current);
-                }
-              }}
-            />
-            {chatBusy ? (
-              <button type="button" className="chat-stop" onClick={abortChat}>
-                ■ {t.stopWaiting}
-              </button>
-            ) : (
-              <button type="submit" className="chat-send" disabled={!chatInput.trim()}>
-                {t.send}
-              </button>
+            {chatBusy && harnessKind !== 'openai-compatible' && (
+              <div className="chat-progress-bar" role="status" aria-live="polite">
+                <span className="chat-progress-dot" aria-hidden="true" />
+                <span className="chat-progress-text">{t.chatThinking}</span>
+                <span className="chat-progress-elapsed">{busyElapsedSec}s</span>
+              </div>
             )}
-            <div className="chat-vol" title={t.volumeLabel}>
-              <button
-                type="button"
-                className="chat-mute"
-                title={muted ? t.unmuteAudio : t.muteAudio}
-                aria-label={muted ? t.unmuteAudio : t.muteAudio}
-                onClick={() => setMuted(m => !m)}
-              >
-                {muted || volume <= 0 ? '🔇' : '🔊'}
-              </button>
+            <div className="chat-bar-row">
               <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={muted ? 0 : volume}
-                aria-label={t.volumeLabel}
+                ref={chatFileInputRef}
+                type="file"
+                multiple
+                style={{ display: 'none' }}
                 onChange={e => {
-                  const v = Number(e.target.value);
-                  setVolume(v);
-                  if (v > 0 && muted) setMuted(false);
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = '';
+                  void uploadChatFiles(files);
                 }}
               />
+              <button
+                type="button"
+                className="chat-tool-btn"
+                disabled={chatBusy}
+                title="上传文件或图片（也支持拖拽或 Ctrl+V 粘贴截图）"
+                aria-label="上传附件"
+                onClick={() => chatFileInputRef.current?.click()}
+              >
+                +
+              </button>
+              {speechSupported && (
+                <button
+                  type="button"
+                  className={`chat-mic${micListening ? ' recording' : ''}`}
+                  disabled={chatBusy}
+                  aria-pressed={micListening}
+                  aria-label={micListening ? t.micStopTitle : t.micStartTitle}
+                  title={micListening ? t.micStopTitle : t.micStartTitle}
+                  onPointerDown={isNativeAndroid() ? undefined : onMicPointerDown}
+                  onPointerUp={isNativeAndroid() ? undefined : onMicPointerUp}
+                  onPointerCancel={isNativeAndroid() ? undefined : onMicPointerUp}
+                  onClick={e => {
+                    if (isNativeAndroid()) {
+                      if (!micListening) startVoiceInput();
+                      return;
+                    }
+                    // Keyboard activation fallback (Enter/Space) when pointer events don't fire
+                    if (e.detail === 0) {
+                      if (micListening) stopVoiceInput();
+                      else startVoiceInput();
+                    }
+                  }}
+                >
+                  {micListening ? '🎙️' : '🎤'}
+                </button>
+              )}
+              <input
+                ref={chatInputRef}
+                type="text"
+                className="chat-input"
+                value={chatInput}
+                disabled={chatBusy}
+                placeholder={micListening ? t.micListening : chatBusy ? t.chatThinking : (isMobileStandaloneMode() ? '和芙兰聊点什么…' : t.chatPlaceholder)}
+                onPaste={handleChatPaste}
+                onChange={e => setChatInput(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'ArrowUp' && !chatInput && lastSentMsgRef.current) {
+                    e.preventDefault();
+                    setChatInput(lastSentMsgRef.current);
+                  }
+                }}
+              />
+              {chatBusy ? (
+                <button type="button" className="chat-stop" onClick={abortChat}>
+                  ■ {t.stopWaiting}
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="chat-send"
+                  disabled={(!chatInput.trim() && attachments.length === 0) || attachments.some(a => a.uploading)}
+                >
+                  {t.send}
+                </button>
+              )}
+              <div className="chat-vol" title={t.volumeLabel}>
+                <button
+                  type="button"
+                  className="chat-mute"
+                  title={muted ? t.unmuteAudio : t.muteAudio}
+                  aria-label={muted ? t.unmuteAudio : t.muteAudio}
+                  onClick={() => setMuted(m => !m)}
+                >
+                  {muted || volume <= 0 ? '🔇' : '🔊'}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={muted ? 0 : volume}
+                  aria-label={t.volumeLabel}
+                  onChange={e => {
+                    const v = Number(e.target.value);
+                    setVolume(v);
+                    if (v > 0 && muted) setMuted(false);
+                  }}
+                />
+              </div>
+              <button type="button" className="chat-reset" title={t.chatHistory} onClick={() => setHistoryOpen(true)}>
+                💬
+              </button>
+              <button type="button" className="chat-reset" disabled={chatBusy} title={t.newChat} onClick={() => void resetChat()}>
+                {t.newChat}
+              </button>
             </div>
-            <button type="button" className="chat-reset" title={t.chatHistory} onClick={() => setHistoryOpen(true)}>
-              💬
-            </button>
-            <button type="button" className="chat-reset" disabled={chatBusy} title={t.newChat} onClick={() => void resetChat()}>
-              {t.newChat}
-            </button>
             {chatError && (
               <div className="chat-error">
                 <span className="chat-error-text">{chatError}</span>
@@ -3209,7 +3552,7 @@ export function PreviewApp({ model }: { model: string }) {
               )}
               <div className="row wrap">
                 <span className="hint" style={{ margin: 0, flex: 1 }}>
-                  {t.engineStatusLine(harnessKind, interactionMode === 'agent' ? t.agentMode : t.companionMode, chatTurns, memoryUpdating)}
+                  {t.engineStatusLine(harnessKind, chatTurns, memoryUpdating)}
                 </span>
                 <button className="mini" onClick={() => void triggerConsolidateMemory()}>{t.consolidateMemory}</button>
               </div>
@@ -3626,7 +3969,6 @@ export function PreviewApp({ model }: { model: string }) {
         onClose={() => setHarnessOpen(false)}
         onSaved={cfg => {
           setHarnessKind(cfg.kind);
-          setInteractionMode(cfg.interactionMode);
           void refreshChatStatus();
         }}
       />
