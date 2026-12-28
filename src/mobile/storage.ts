@@ -345,23 +345,38 @@ export async function saveImportedModel(model: StoredImportedModel): Promise<voi
     const filesStore = tx.objectStore(STORE_MODEL_FILES);
     const entries = Object.entries(model.files);
 
-    const meta: StoredImportedModelMeta = {
-      id: model.id,
-      installedAt: model.installedAt,
-      fileCount: entries.length,
-    };
-    modelsStore.put(meta);
-
-    for (const [relPath, blob] of entries) {
-      const clean = relPath.replace(/^\/+/, '');
-      const fileRec: StoredImportedModelFile = {
-        key: modelFileKey(model.id, clean),
-        modelId: model.id,
-        relPath: clean,
-        blob,
+    const writeNew = () => {
+      const meta: StoredImportedModelMeta = {
+        id: model.id,
+        installedAt: model.installedAt,
+        fileCount: entries.length,
       };
-      filesStore.put(fileRec);
-    }
+      modelsStore.put(meta);
+
+      for (const [relPath, blob] of entries) {
+        const clean = relPath.replace(/^\/+/, '');
+        const fileRec: StoredImportedModelFile = {
+          key: modelFileKey(model.id, clean),
+          modelId: model.id,
+          relPath: clean,
+          blob,
+        };
+        filesStore.put(fileRec);
+      }
+    };
+
+    // Delete any stale files from a previous import of the same model before writing new ones.
+    const idx = filesStore.index('by_model');
+    const keysReq = idx.getAllKeys(IDBKeyRange.only(model.id));
+    keysReq.onsuccess = () => {
+      for (const oldKey of keysReq.result) {
+        filesStore.delete(oldKey);
+      }
+      writeNew();
+    };
+    keysReq.onerror = () => {
+      writeNew();
+    };
 
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);

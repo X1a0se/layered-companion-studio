@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import {
   BUNDLED_MODELS,
@@ -11,6 +14,13 @@ import {
 import { encodePcm16Wav } from '../src/mobile/edge-tts-client';
 import { clearMobileSpeechQueue, enqueueMobileSpeech, handleMobileTalkRequest } from '../src/mobile/talk-memory-queue';
 import { appendMobileWorldEvent } from '../src/mobile/local-backend';
+import {
+  computePartCropAndProfile,
+  isValidPackedManifest,
+  readPngDimensions,
+  resolveCanvasDimensions,
+} from '../src/mobile/model-zip-installer';
+import type { PackedManifest } from '../src/server/pack-model';
 
 describe('Mobile standalone backend & TTS utilities', () => {
   it('bundles flandre model, 5 persona templates, voices, and OpenAI presets', () => {
@@ -91,5 +101,59 @@ describe('Mobile standalone backend & TTS utilities', () => {
     expect(bullets[0]).toContain('[芙兰朵露] 事件 6');
     expect(bullets[19]).toContain('[芙兰朵露] 事件 25');
     expect(bullets[19]).toMatch(/^-\s*\[\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*\[芙兰朵露\]\s*事件 25$/);
+  });
+
+  it('rejects legacy mobile manifests missing rect and validates PackedManifest format', () => {
+    const buggyLegacy = {
+      version: 1,
+      canvas: {},
+      base: 'source/base-1872.png',
+      parts: {
+        eyes: { file: 'build/eyes.png', box: [0, 0, 2496, 1872], size: [2496, 1872], mtime: 1 },
+      },
+    };
+    expect(isValidPackedManifest(buggyLegacy)).toBe(false);
+
+    const valid: PackedManifest = {
+      model: 'flandre',
+      canvas: { width: 2496, height: 1872 },
+      base: 'source/base-1872.png',
+      missing: [],
+      parts: {
+        eyes: {
+          file: 'build/parts/eyes.png',
+          rect: [1000, 600, 420, 120],
+          profile: { x: [1000], top: [600], bottom: [719] },
+          mtime: 1,
+        },
+      },
+    };
+    expect(isValidPackedManifest(valid)).toBe(true);
+  });
+
+  it('computes crop rect and alpha profile matching desktop pack-model.ts', () => {
+    const flandreDir = join(process.cwd(), 'models', 'flandre');
+    const eyesPngPath = join(flandreDir, 'parts', 'eyes.png');
+    const manifestPath = join(flandreDir, 'build', 'manifest.json');
+    const basePngPath = join(flandreDir, 'source', 'base-1872.png');
+    const partsJsonPath = join(flandreDir, 'spec', 'parts.json');
+    if (!existsSync(eyesPngPath) || !existsSync(manifestPath)) return;
+
+    const desktopManifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as PackedManifest;
+    const spec = JSON.parse(readFileSync(partsJsonPath, 'utf8')) as {
+      canvas?: { recommended?: [number, number]; source?: string };
+    };
+
+    // Base PNG header & canvas size resolution (even when parts.json lacks canvas.width/height)
+    const baseBytes = new Uint8Array(readFileSync(basePngPath));
+    expect(readPngDimensions(baseBytes)).toEqual(desktopManifest.canvas);
+    expect(resolveCanvasDimensions(spec.canvas, baseBytes)).toEqual(desktopManifest.canvas);
+    expect(resolveCanvasDimensions(spec.canvas)).toEqual(desktopManifest.canvas);
+
+    // Pixel-exact crop rect and profile match against desktop pack-model output
+    const im = PNG.sync.read(readFileSync(eyesPngPath));
+    const result = computePartCropAndProfile(im.data, im.width, im.height);
+    expect(result.rect).toEqual(desktopManifest.parts.eyes.rect);
+    expect(result.profile).toEqual(desktopManifest.parts.eyes.profile);
   });
 });
