@@ -13,7 +13,7 @@ import {
 } from '../src/mobile/default-data';
 import { encodePcm16Wav } from '../src/mobile/edge-tts-client';
 import { clearMobileSpeechQueue, enqueueMobileSpeech, handleMobileTalkRequest } from '../src/mobile/talk-memory-queue';
-import { appendMobileWorldEvent } from '../src/mobile/local-backend';
+import { appendMobileWorldEvent, handleMobileBackendFetch } from '../src/mobile/local-backend';
 import {
   computePartCropAndProfile,
   isValidPackedManifest,
@@ -155,5 +155,33 @@ describe('Mobile standalone backend & TTS utilities', () => {
     const result = computePartCropAndProfile(im.data, im.width, im.height);
     expect(result.rect).toEqual(desktopManifest.parts.eyes.rect);
     expect(result.profile).toEqual(desktopManifest.parts.eyes.profile);
+  });
+
+  it('returns real static models in /models/index.json and clear error on sample download failure', async () => {
+    const fakeRawFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/models/index.json')) {
+        return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      throw new TypeError('Failed to fetch');
+    }) as typeof window.fetch;
+
+    const idxRes = await handleMobileBackendFetch(
+      fakeRawFetch,
+      new URL('https://localhost/models/index.json'),
+      { method: 'GET' },
+    );
+    expect(idxRes?.status).toBe(200);
+    expect(await idxRes?.json()).toEqual([]);
+
+    const dlRes = await handleMobileBackendFetch(
+      fakeRawFetch,
+      new URL('https://localhost/__models/download-sample'),
+      { method: 'POST', body: JSON.stringify({ acceptedLicense: true }) },
+    );
+    expect(dlRes?.status).toBe(502);
+    const body = (await dlRes?.json()) as { error?: string };
+    expect(body.error).toContain('无法直连 GitHub');
+    expect(body.error).toContain('导入模型包');
   });
 });

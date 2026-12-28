@@ -25,9 +25,11 @@ if (-not (Test-Path $apkSrc)) {
 }
 
 Write-Host "[3/3] Copying signed APK to release/..."
+$pkgJson = Get-Content (Join-Path $studioDir 'package.json') -Raw | ConvertFrom-Json
+$pkgVer = if ($pkgJson.version) { $pkgJson.version } else { '1.1.2' }
 $releaseDir = Join-Path $studioDir 'release'
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-$out1 = Join-Path $releaseDir 'LayeredAvatarStudio-v1.1.0-release.apk'
+$out1 = Join-Path $releaseDir "LayeredAvatarStudio-v$pkgVer-release.apk"
 Copy-Item -Force $apkSrc $out1
 
 Get-Item $out1 | Select-Object FullName, @{N='SizeMB';E={[math]::Round($_.Length/1MB,2)}}

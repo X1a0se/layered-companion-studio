@@ -17,7 +17,6 @@ import {
   type HttpTransport,
 } from '../server/harness/api-protocol';
 import {
-  BUNDLED_MODELS,
   buildCompanionStageProtocol,
   MOBILE_OPENAI_PRESETS,
   MOBILE_PERSONA_TEMPLATES,
@@ -25,7 +24,7 @@ import {
   parseAvatarReply,
 } from './default-data';
 import { base64ToUint8Array, speakOnMobile } from './edge-tts-client';
-import { installModelZipOnMobile } from './model-zip-installer';
+import { installModelZipOnMobile, repairStoredModelIfNeeded } from './model-zip-installer';
 import { isNativeAndroid, LasNative } from './native-plugin';
 import {
   getConnectionConfigSync,
@@ -333,6 +332,66 @@ async function proxyToRemoteServer(
   return rawFetch(targetUrl, init);
 }
 
+const SAMPLE_FLANDRE_RELEASE_URL =
+  'https://github.com/ushifuton/layered-avatar-studio/releases/latest/download/flandre-model.zip';
+
+let cachedBundledModels: string[] | null = null;
+
+async function listBundledModels(rawFetch: RawFetch): Promise<string[]> {
+  if (cachedBundledModels) return cachedBundledModels;
+  try {
+    const res = await rawFetch('/models/index.json');
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        cachedBundledModels = data.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+        return cachedBundledModels;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  cachedBundledModels = [];
+  return cachedBundledModels;
+}
+
+async function listAllAvailableModels(rawFetch: RawFetch): Promise<string[]> {
+  const [bundled, imported] = await Promise.all([
+    listBundledModels(rawFetch),
+    listImportedModels(),
+  ]);
+  return Array.from(new Set([...bundled, ...imported]));
+}
+
+async function downloadBinaryUrl(rawFetch: RawFetch, url: string, timeoutMs = 180_000): Promise<{ status: number; bytes: Uint8Array }> {
+  if (isNativeAndroid()) {
+    const res = await LasNative.httpRequest({
+      url,
+      method: 'GET',
+      headers: {
+        'User-Agent': 'LayeredAvatarStudio-Android',
+        Accept: 'application/octet-stream, application/zip, */*',
+      },
+      responseType: 'base64',
+      timeoutMs,
+    });
+    const bytes = res.status >= 200 && res.status < 300 && res.body
+      ? base64ToUint8Array(res.body)
+      : new Uint8Array(0);
+    return { status: res.status, bytes };
+  }
+
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const res = await rawFetch(url, { redirect: 'follow', signal: ac.signal });
+    const bytes = res.ok ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array(0);
+    return { status: res.status, bytes };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function handleMobileBackendFetch(
   rawFetch: RawFetch,
   urlObj: URL,
@@ -389,14 +448,34 @@ export async function handleMobileBackendFetch(
 
   // ── 1. /models/* and /__models/* ──
   if (method === 'GET' && pathname === '/models/index.json') {
-    const imported = await listImportedModels();
-    const all = Array.from(new Set([...BUNDLED_MODELS, ...imported]));
+    const all = await listAllAvailableModels(rawFetch);
     return jsonResponse(all);
   }
 
   const modelFileMatch = /^\/models\/([\w-]+)\/(.+)$/.exec(pathname);
   if (method === 'GET' && modelFileMatch) {
     const [, modelId, relPath] = modelFileMatch;
+    if (relPath === 'build/manifest.json') {
+      const existing = await getImportedModelFile(modelId, relPath);
+      if (existing) {
+        const status = await repairStoredModelIfNeeded(modelId);
+        if (status === 'corrupted') {
+          return jsonResponse({ error: `模型 ${modelId} 数据损坏，请重新导入模型包` }, 404);
+        }
+        const validBlob = status === 'repaired'
+          ? await getImportedModelFile(modelId, relPath)
+          : existing;
+        if (validBlob) {
+          return new Response(validBlob, {
+            status: 200,
+            headers: { 'Content-Type': validBlob.type || 'application/json' },
+          });
+        }
+      }
+      // Fall through to bundled static assets in APK (if any)
+      return null;
+    }
+
     const blob = await getImportedModelFile(modelId, relPath);
     if (blob) {
       return new Response(blob, {
@@ -409,7 +488,7 @@ export async function handleMobileBackendFetch(
   }
 
   if (method === 'GET' && pathname === '/__models/guide') {
-    const imported = await listImportedModels();
+    const all = await listAllAvailableModels(rawFetch);
     return jsonResponse({
       guideMarkdown: '# 手机端导入模型\n\n可将电脑版打包好的 `.zip` 模型包（包含 `spec/parts.json` 与 `parts/*.png` 或 `build/manifest.json`）直接选入导入，导入后保存在手机本地随时切换。',
       sampleLicenseMarkdown: [
@@ -421,8 +500,8 @@ export async function handleMobileBackendFetch(
         '- 禁止商用、禁止二次分发（含修改版）、禁止用于 AI / 机器学习训练',
         '- 官方 Release 下载页：https://github.com/ushifuton/layered-avatar-studio/releases/latest',
       ].join('\n'),
-      sampleReleaseUrl: 'https://github.com/ushifuton/layered-avatar-studio/releases/latest/download/flandre-model.zip',
-      installedModels: Array.from(new Set([...BUNDLED_MODELS, ...imported])),
+      sampleReleaseUrl: SAMPLE_FLANDRE_RELEASE_URL,
+      installedModels: all,
     });
   }
 
@@ -432,11 +511,11 @@ export async function handleMobileBackendFetch(
       const bytes = await readRequestBytes(init);
       if (bytes.length === 0) return jsonResponse({ error: '未接收到 ZIP 文件内容' }, 400);
       const res = await installModelZipOnMobile(bytes, preferredName);
-      const imported = await listImportedModels();
+      const all = await listAllAvailableModels(rawFetch);
       return jsonResponse({
         ok: true,
         ...res,
-        models: Array.from(new Set([...BUNDLED_MODELS, ...imported])),
+        models: all,
       });
     } catch (err) {
       return jsonResponse({ error: (err as Error).message || '模型 ZIP 导入失败' }, 400);
@@ -449,22 +528,30 @@ export async function handleMobileBackendFetch(
       if (body.acceptedLicense !== true) {
         return jsonResponse({ error: '请先阅读并勾选同意 MODEL_LICENSE.md 使用条款' }, 400);
       }
-      const res = await fetch('https://github.com/ushifuton/layered-avatar-studio/releases/latest/download/flandre-model.zip', {
-        redirect: 'follow',
-      });
-      if (!res.ok) {
-        return jsonResponse({ error: `下载示例模型失败 (HTTP ${res.status})。请前往官方 Release 手动下载 flandre-model.zip 后拖入导入。` }, 502);
+      const { status, bytes } = await downloadBinaryUrl(rawFetch, SAMPLE_FLANDRE_RELEASE_URL, 180_000);
+      if (status < 200 || status >= 300) {
+        return jsonResponse({
+          error: `下载示例模型失败 (HTTP ${status})。请确认网络可访问 GitHub，或手动下载 flandre-model.zip 后切换到「导入模型包 (.zip)」导入。`,
+        }, 502);
       }
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+        return jsonResponse({
+          error: '下载到的文件不是有效的 ZIP 模型包（可能被网络代理拦截）。请手动下载 flandre-model.zip 后拖入导入。',
+        }, 502);
+      }
       const installed = await installModelZipOnMobile(bytes, 'flandre');
-      const imported = await listImportedModels();
+      const all = await listAllAvailableModels(rawFetch);
       return jsonResponse({
         ok: true,
         ...installed,
-        models: Array.from(new Set([...BUNDLED_MODELS, ...imported])),
+        models: all,
       });
     } catch (err) {
-      return jsonResponse({ error: (err as Error).message || '下载示例模型失败，请检查网络或手动导入 ZIP' }, 500);
+      const msg = (err as Error).message || String(err);
+      const hint = /failed to fetch|cors|network|timeout|abort|resolve|connect|ssl/i.test(msg)
+        ? `无法直连 GitHub 下载示例模型（${msg}）。请检查网络/代理，或手动下载 flandre-model.zip 后切换到「导入模型包 (.zip)」导入。`
+        : `下载示例模型失败：${msg}`;
+      return jsonResponse({ error: hint }, 502);
     }
   }
 

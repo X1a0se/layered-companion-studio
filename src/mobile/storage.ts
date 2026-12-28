@@ -407,3 +407,57 @@ export async function getImportedModelFile(modelId: string, relPath: string): Pr
     return null;
   }
 }
+
+export async function getAllImportedModelFiles(modelId: string): Promise<Record<string, Blob>> {
+  try {
+    const db = await openDb();
+    const records = await new Promise<StoredImportedModelFile[]>((resolve) => {
+      const tx = db.transaction(STORE_MODEL_FILES, 'readonly');
+      const idx = tx.objectStore(STORE_MODEL_FILES).index('by_model');
+      const req = idx.getAll(IDBKeyRange.only(modelId));
+      req.onsuccess = () => resolve((req.result as StoredImportedModelFile[]) ?? []);
+      req.onerror = () => resolve([]);
+    });
+    if (records.length > 0) {
+      const out: Record<string, Blob> = {};
+      for (const rec of records) {
+        if (rec?.relPath && rec?.blob) out[rec.relPath] = rec.blob;
+      }
+      return out;
+    }
+
+    // Legacy fallback if a v1 record still embeds files directly
+    const legacy = await new Promise<StoredImportedModelMeta | undefined>((resolve) => {
+      const tx = db.transaction(STORE_MODELS, 'readonly');
+      const req = tx.objectStore(STORE_MODELS).get(modelId);
+      req.onsuccess = () => resolve(req.result as StoredImportedModelMeta | undefined);
+      req.onerror = () => resolve(undefined);
+    });
+    return legacy?.files ? { ...legacy.files } : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function deleteImportedModel(modelId: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_MODELS, STORE_MODEL_FILES], 'readwrite');
+      const modelsStore = tx.objectStore(STORE_MODELS);
+      const filesStore = tx.objectStore(STORE_MODEL_FILES);
+      modelsStore.delete(modelId);
+      const idx = filesStore.index('by_model');
+      const keysReq = idx.getAllKeys(IDBKeyRange.only(modelId));
+      keysReq.onsuccess = () => {
+        for (const oldKey of keysReq.result) {
+          filesStore.delete(oldKey);
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}

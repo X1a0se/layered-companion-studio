@@ -4,7 +4,12 @@
 // with opaque bounding-box cropping and alpha profiles matching src/server/pack-model.ts).
 import { unzip, type Unzipped } from 'fflate';
 import type { PackedManifest, PackedPart } from '../server/pack-model';
-import { saveImportedModel } from './storage';
+import {
+  deleteImportedModel,
+  getAllImportedModelFiles,
+  getImportedModelFile,
+  saveImportedModel,
+} from './storage';
 
 export const MOBILE_PROFILE_COLUMNS = 24;
 const CROP_PAD = 2;
@@ -275,6 +280,81 @@ export function resolveCanvasDimensions(
   throw new Error('无法确定模型画布尺寸，请检查 spec/parts.json 与底图 PNG');
 }
 
+async function packModelFilesOnCanvas(
+  modelId: string,
+  spec: RawPartsSpec,
+  files: Record<string, Blob>,
+  rawBaseBytes?: Uint8Array,
+): Promise<{ manifest: PackedManifest; partCount: number }> {
+  const now = Date.now();
+  const manifestParts: Record<string, PackedPart> = {};
+  const missing: string[] = [];
+  const canvases = createCanvasPair();
+
+  let packedPartCount = 0;
+  let firstPartDims: { width: number; height: number } | null = null;
+  try {
+    for (const part of spec.parts ?? []) {
+      // Groups and reference layers have zIndex === null and are not drawn
+      if (part.zIndex === null) continue;
+      const partRel = part.file || `parts/${part.id}.png`;
+      // Support both raw `parts/<id>.png` and legacy v1.1.0 duplicate `build/<id>.png`
+      const blob = files[partRel] ?? files[`build/${part.id}.png`];
+      if (!blob) {
+        missing.push(part.id);
+        continue;
+      }
+      const cropped = await cropPartOnCanvas(blob, canvases);
+      if (!firstPartDims) firstPartDims = { width: cropped.width, height: cropped.height };
+
+      const buildRel = `build/parts/${part.id}.png`;
+      files[buildRel] = cropped.croppedBlob;
+      manifestParts[part.id] = {
+        file: buildRel,
+        rect: cropped.rect,
+        profile: cropped.profile,
+        mtime: now,
+      };
+      packedPartCount++;
+
+      // Remove uncropped full-canvas source part and legacy v1.1.0 build/<id>.png duplicates
+      if (partRel.startsWith('parts/')) {
+        delete files[partRel];
+      }
+      if (files[`build/${part.id}.png`]) {
+        delete files[`build/${part.id}.png`];
+      }
+    }
+  } finally {
+    // Release canvas backing buffers promptly on mobile
+    canvases.scratch.width = 0;
+    canvases.scratch.height = 0;
+    canvases.crop.width = 0;
+    canvases.crop.height = 0;
+  }
+
+  if (packedPartCount === 0) {
+    throw new Error('模型包中未找到任何可绘制的 parts/*.png 部件图片');
+  }
+
+  const baseFile = spec.canvas?.source && files[spec.canvas.source] ? spec.canvas.source : '';
+  let baseBytes = rawBaseBytes;
+  if (!baseBytes && baseFile && files[baseFile]) {
+    baseBytes = new Uint8Array(await files[baseFile].arrayBuffer());
+  }
+  const canvasDims = resolveCanvasDimensions(spec.canvas, baseBytes, firstPartDims);
+
+  const manifest: PackedManifest = {
+    model: modelId,
+    canvas: canvasDims,
+    parts: manifestParts,
+    missing,
+    base: baseFile,
+  };
+  files['build/manifest.json'] = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+  return { manifest, partCount: packedPartCount };
+}
+
 export async function installModelZipOnMobile(
   zipBytes: Uint8Array,
   preferredName?: string,
@@ -328,67 +408,14 @@ export async function installModelZipOnMobile(
   let packedPartCount = 0;
 
   if (!hasValidPrepackedManifest) {
-    const now = Date.now();
-    const manifestParts: Record<string, PackedPart> = {};
-    const missing: string[] = [];
-    const canvases = createCanvasPair();
-
-    let firstPartDims: { width: number; height: number } | null = null;
-    try {
-      for (const part of spec.parts ?? []) {
-        // Groups and reference layers have zIndex === null and are not drawn
-        if (part.zIndex === null) continue;
-        const partRel = part.file || `parts/${part.id}.png`;
-        const blob = files[partRel];
-        if (!blob) {
-          missing.push(part.id);
-          continue;
-        }
-        const cropped = await cropPartOnCanvas(blob, canvases);
-        if (!firstPartDims) firstPartDims = { width: cropped.width, height: cropped.height };
-
-        const buildRel = `build/parts/${part.id}.png`;
-        files[buildRel] = cropped.croppedBlob;
-        manifestParts[part.id] = {
-          file: buildRel,
-          rect: cropped.rect,
-          profile: cropped.profile,
-          mtime: now,
-        };
-        packedPartCount++;
-
-        // Remove uncropped full-canvas source part from IndexedDB payload to save mobile storage
-        if (partRel.startsWith('parts/')) {
-          delete files[partRel];
-        }
-      }
-    } finally {
-      // Release canvas backing buffers promptly on mobile
-      canvases.scratch.width = 0;
-      canvases.scratch.height = 0;
-      canvases.crop.width = 0;
-      canvases.crop.height = 0;
-    }
-
-    if (packedPartCount === 0) {
-      throw new Error('模型包中未找到任何可绘制的 parts/*.png 部件图片');
-    }
-
     const baseFile = spec.canvas?.source && files[spec.canvas.source] ? spec.canvas.source : '';
-    const canvasDims = resolveCanvasDimensions(
-      spec.canvas,
+    const packed = await packModelFilesOnCanvas(
+      modelId,
+      spec,
+      files,
       baseFile ? rawByRel.get(baseFile) : undefined,
-      firstPartDims,
     );
-
-    const manifest: PackedManifest = {
-      model: modelId,
-      canvas: canvasDims,
-      parts: manifestParts,
-      missing,
-      base: baseFile,
-    };
-    files['build/manifest.json'] = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+    packedPartCount = packed.partCount;
   } else {
     packedPartCount = (spec.parts ?? []).filter(p => p.zIndex !== null).length;
   }
@@ -400,4 +427,56 @@ export async function installModelZipOnMobile(
   });
 
   return { modelId, partCount: packedPartCount };
+}
+
+const repairInFlight = new Map<string, Promise<'valid' | 'repaired' | 'corrupted'>>();
+
+/**
+ * Validates a model stored in IndexedDB and automatically re-packs legacy v1.1.0 models
+ * (whose `build/manifest.json` used `box`/`size` instead of `rect`/`profile` or had an empty `canvas`).
+ * If the stored model cannot be repaired, removes the corrupted entry so the user can re-import cleanly.
+ */
+export function repairStoredModelIfNeeded(modelId: string): Promise<'valid' | 'repaired' | 'corrupted'> {
+  const existing = repairInFlight.get(modelId);
+  if (existing) return existing;
+
+  const job = (async (): Promise<'valid' | 'repaired' | 'corrupted'> => {
+    const manifestBlob = await getImportedModelFile(modelId, 'build/manifest.json');
+    if (manifestBlob) {
+      try {
+        const parsed = JSON.parse((await manifestBlob.text()).replace(/^\uFEFF/, ''));
+        if (isValidPackedManifest(parsed)) {
+          return 'valid';
+        }
+      } catch {
+        // fall through to repair
+      }
+    }
+
+    const files = await getAllImportedModelFiles(modelId);
+    const specBlob = files['spec/parts.json'];
+    if (!specBlob) {
+      await deleteImportedModel(modelId);
+      return 'corrupted';
+    }
+
+    try {
+      const spec = JSON.parse((await specBlob.text()).replace(/^\uFEFF/, '')) as RawPartsSpec;
+      await packModelFilesOnCanvas(modelId, spec, files);
+      await saveImportedModel({
+        id: modelId,
+        installedAt: new Date().toISOString(),
+        files,
+      });
+      return 'repaired';
+    } catch {
+      await deleteImportedModel(modelId);
+      return 'corrupted';
+    }
+  })().finally(() => {
+    repairInFlight.delete(modelId);
+  });
+
+  repairInFlight.set(modelId, job);
+  return job;
 }
