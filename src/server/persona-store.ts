@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFile
 import { dirname, join } from 'node:path';
 import { readCharacterConfig, readCharacterPersona, type CharacterConfig } from './chat-bridge';
 import { invokeSayPy, runHarnessTurn } from './harness';
-import { readMemoryFiles } from './memory-store';
+import { createDesktopMemoryCoordinator } from './memory-store';
 import { normalizeStudioPaths, type StudioPaths } from './paths';
 import {
   buildGenerateChatterBankPrompt,
@@ -490,8 +490,8 @@ export function createPersonaMiddleware(
               : [];
             let memorySnippet = '';
             try {
-              const mem = readMemoryFiles(root, charId, charName);
-              memorySnippet = [mem.userProfile.slice(0, 350), mem.charMemory.slice(0, 450)].filter(Boolean).join('\n');
+              const coordinator = createDesktopMemoryCoordinator(root);
+              memorySnippet = await coordinator.buildIdleChatterSnippet(charId, charName);
             } catch { /* optional */ }
             const prompt = buildLiveIdleChatterPrompt(charName, persona, {
               memorySnippet,

@@ -9,23 +9,24 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { normalizeStudioPaths, type StudioPaths } from './paths';
 import {
   appendHistoryTurn,
-  buildIncrementalContextHeader,
-  buildMemoryContext,
-  consolidateMemory,
-  deleteHistoryEntry,
+  createDesktopMemoryCoordinator,
   ensureMemoryFiles,
   getLatestMemoryMtimeMs,
-  memoryPaths,
   readHistoryRange,
   readMemoryFiles,
   readMemoryState,
-  readRecentHistory,
   sanitizeHistoryText,
   writeMemoryFiles,
   writeMemoryState,
   type CharacterMemoryState,
   type HistoryEntry,
 } from './memory-store';
+import {
+  generateStableId,
+  type ManualMemoryOp,
+  type SharedPublicCard,
+  type WorldEventEntry,
+} from '../memory';
 import {
   buildCompanionStageProtocol,
   detectInstalledClis,
@@ -616,6 +617,7 @@ export function createChatBridgeMiddleware(
   const repoRoot = paths.dataRoot;
   const modelsDir = join(repoRoot, 'models');
   const runtime = new Map<string, RuntimeSession>();
+  const coordinator = createDesktopMemoryCoordinator(repoRoot);
 
   const dispose = () => {
     for (const rt of runtime.values()) {
@@ -648,38 +650,47 @@ export function createChatBridgeMiddleware(
     return rt;
   };
 
-  const triggerConsolidation = (model: string, cfg: CharacterConfig, rt: RuntimeSession): Promise<boolean> => {
-    if (rt.memoryUpdating) return Promise.resolve(false);
-    const charId = cfg.id || model;
-    const charName = cfg.name || model;
+  const makeDistillRunner = (cfg: CharacterConfig) => {
     const globalCfg = readGlobalHarnessConfig(repoRoot);
     const activeApi = getActiveApiProfile(globalCfg);
     const summaryModel =
       (globalCfg.kind === 'openai-compatible'
         ? activeApi.summaryModel || activeApi.model
         : cfg.memory?.summaryModel || globalCfg.summaryModel || globalCfg.cliModel) || undefined;
+    const runner = async (prompt: string, modelOverride?: string) => {
+      const res = await runHarnessTurn({
+        repoRoot,
+        config: globalCfg,
+        userPrompt: prompt,
+        modelOverride: modelOverride || summaryModel,
+        temperature: 0.2,
+        timeoutMs: 90_000,
+      });
+      return res.text;
+    };
+    return { runner, summaryModel };
+  };
+
+  const triggerConsolidation = (
+    model: string,
+    cfg: CharacterConfig,
+    rt: RuntimeSession,
+    opts: { mode?: 'incremental' | 'backfill_all' } = {},
+  ): Promise<boolean> => {
+    if (rt.memoryUpdating) return Promise.resolve(false);
+    const charId = cfg.id || model;
+    const charName = cfg.name || model;
+    const { runner, summaryModel } = makeDistillRunner(cfg);
 
     rt.memoryUpdating = true;
-    return consolidateMemory(
-      repoRoot,
-      charId,
-      charName,
-      async (prompt, modelOverride) => {
-        const res = await runHarnessTurn({
-          repoRoot,
-          config: globalCfg,
-          userPrompt: prompt,
-          modelOverride: modelOverride || summaryModel,
-          temperature: 0.2,
-          timeoutMs: 90_000,
-        });
-        return res.text;
-      },
-      {
+    return coordinator
+      .consolidate(charId, charName, runner, {
+        mode: opts.mode ?? 'incremental',
+        chunkSize: cfg.memory?.consolidateEveryTurns ?? 6,
         summaryModel,
         maxWorldEvents: cfg.memory?.maxWorldEvents ?? 20,
-      },
-    )
+      })
+      .then(res => res.updated)
       .catch(err => {
         console.warn(`[memory] ${charId} consolidation skipped:`, (err as Error).message);
         return false;
@@ -798,33 +809,114 @@ export function createChatBridgeMiddleware(
         if (req.method === 'GET' && action === 'history') {
           const urlObj = new URL(req.url ?? '/', 'http://127.0.0.1');
           const limit = Math.min(500, Math.max(10, Number(urlObj.searchParams.get('limit') || 200)));
-          const { entries, totalLines } = readHistoryRange(repoRoot, charId, 0);
-          const start = Math.max(0, entries.length - limit);
-          const indexed = entries.slice(start).map((entry, offset) => ({ ...entry, index: start + offset }));
-          return json(200, {
-            characterId: charId,
-            characterName: charName,
-            total: totalLines,
-            entries: indexed,
-            memory: readMemoryFiles(repoRoot, charId, charName),
+          void (async () => {
+            const snap = await coordinator.loadSnapshot(charId, charName);
+            const start = Math.max(0, snap.history.length - limit);
+            const indexed = snap.history.slice(start).map((entry, offset) => ({ ...entry, index: start + offset }));
+            json(200, {
+              characterId: charId,
+              characterName: charName,
+              total: snap.history.length,
+              entries: indexed,
+              unconsolidatedTurns: snap.unconsolidatedTurns,
+              dirtyLeaves: snap.dirtyLeaves,
+              book: snap.book,
+              derived: snap.derived,
+              forestView: snap.forestView,
+              shared: snap.shared,
+              memory: readMemoryFiles(repoRoot, charId, charName),
+            });
+          })().catch(err => {
+            if (!res.headersSent) json(500, { error: (err as Error).message });
           });
+          return;
+        }
+
+        if ((req.method === 'PATCH' || req.method === 'POST') && action === 'history' && subId !== undefined) {
+          if (!req.headers['x-las-chat']) return json(405, { error: '仅限前端页面调用' });
+          const idx = Number(subId);
+          void (async () => {
+            const body = await readJsonBody(req);
+            const omit = body.omit === true;
+            const resToggle = await coordinator.toggleTurnOmit(charId, charName, idx, omit);
+            if (!resToggle.ok || !resToggle.snapshot) {
+              return json(404, { error: '记录不存在' });
+            }
+            const snap = resToggle.snapshot;
+            json(200, {
+              ok: true,
+              index: idx,
+              omit,
+              unconsolidatedTurns: snap.unconsolidatedTurns,
+              dirtyLeaves: snap.dirtyLeaves,
+              book: snap.book,
+              derived: snap.derived,
+              forestView: snap.forestView,
+              shared: snap.shared,
+            });
+          })().catch(err => {
+            if (!res.headersSent) json(400, { error: (err as Error).message });
+          });
+          return;
         }
 
         if (req.method === 'DELETE' && action === 'history') {
           if (!req.headers['x-las-chat']) return json(405, { error: '仅限前端页面调用' });
           if (subId !== undefined) {
             const idx = Number(subId);
-            const resDel = deleteHistoryEntry(repoRoot, charId, idx);
-            if (!resDel.deleted) return json(404, { error: '记录不存在' });
-            return json(200, { ok: true, total: resDel.totalLines });
+            void (async () => {
+              const resDel = await coordinator.deleteTurn(charId, charName, idx);
+              if (!resDel.deleted) return json(404, { error: '记录不存在' });
+              json(200, {
+                ok: true,
+                total: resDel.totalLines,
+                unconsolidatedTurns: resDel.snapshot?.unconsolidatedTurns ?? 0,
+                dirtyLeaves: resDel.snapshot?.dirtyLeaves ?? 0,
+                book: resDel.snapshot?.book,
+                derived: resDel.snapshot?.derived,
+                forestView: resDel.snapshot?.forestView,
+              });
+            })().catch(err => {
+              if (!res.headersSent) json(500, { error: (err as Error).message });
+            });
+            return;
           }
-          const p = memoryPaths(repoRoot, charId);
-          if (existsSync(p.history)) writeFileSync(p.history, '', 'utf8');
-          memState.conversationId = null;
-          memState.lastConsolidatedLine = 0;
-          memState.turnsInSession = 0;
-          writeMemoryState(repoRoot, charId, memState);
-          return json(200, { ok: true });
+          const urlObj = new URL(req.url ?? '/', 'http://127.0.0.1');
+          const resetBookParam = urlObj.searchParams.get('resetBook') === '1' || urlObj.searchParams.get('resetBook') === 'true';
+          void (async () => {
+            const body = await readJsonBody(req).catch((): Record<string, unknown> => ({}));
+            const resetBook = resetBookParam || body.resetBook === true;
+            const snap = await coordinator.clearHistory(charId, charName, { resetBook });
+            json(200, {
+              ok: true,
+              book: snap.book,
+              derived: snap.derived,
+              forestView: snap.forestView,
+            });
+          })().catch(err => {
+            if (!res.headersSent) json(500, { error: (err as Error).message });
+          });
+          return;
+        }
+
+        if (req.method === 'GET' && action === 'memory') {
+          void (async () => {
+            const snap = await coordinator.loadSnapshot(charId, charName);
+            json(200, {
+              characterId: charId,
+              characterName: charName,
+              unconsolidatedTurns: snap.unconsolidatedTurns,
+              dirtyLeaves: snap.dirtyLeaves,
+              book: snap.book,
+              derived: snap.derived,
+              forestView: snap.forestView,
+              shared: snap.shared,
+              memory: readMemoryFiles(repoRoot, charId, charName),
+            });
+          })().catch(err => {
+            if (!res.headersSent) json(500, { error: (err as Error).message });
+          });
+          return;
         }
 
         if (req.method === 'GET' && action === 'status') {
@@ -866,6 +958,111 @@ export function createChatBridgeMiddleware(
         if (action === 'memory') {
           void (async () => {
             const body = await readJsonBody(req);
+            const memAction = typeof body.action === 'string' ? body.action : '';
+
+            if (memAction === 'manualOp') {
+              const rawOp = (body.op && typeof body.op === 'object' ? body.op : null) as Record<string, unknown> | null;
+              if (!rawOp || typeof rawOp.op !== 'string') {
+                return json(400, { error: 'Missing manualOp payload' });
+              }
+              const fullOp = {
+                ...rawOp,
+                id: typeof rawOp.id === 'string' && rawOp.id ? rawOp.id : generateStableId('op'),
+                ts: typeof rawOp.ts === 'string' && rawOp.ts ? rawOp.ts : new Date().toISOString(),
+              } as ManualMemoryOp;
+              const snap = await coordinator.applyManualOp(charId, charName, fullOp);
+              return json(200, {
+                ok: true,
+                book: snap.book,
+                derived: snap.derived,
+                forestView: snap.forestView,
+                shared: snap.shared,
+                memory: readMemoryFiles(repoRoot, charId, charName),
+              });
+            }
+
+            if (memAction === 'editNode') {
+              const nodeId = typeof body.nodeId === 'string' ? body.nodeId.trim() : '';
+              const text = typeof body.text === 'string' ? body.text : '';
+              const resEdit = await coordinator.editSummaryNode(charId, charName, nodeId, text);
+              if (!resEdit.ok || !resEdit.snapshot) {
+                return json(404, { error: '未找到指定摘要节点或内容为空' });
+              }
+              return json(200, {
+                ok: true,
+                book: resEdit.snapshot.book,
+                derived: resEdit.snapshot.derived,
+                forestView: resEdit.snapshot.forestView,
+                memory: readMemoryFiles(repoRoot, charId, charName),
+              });
+            }
+
+            if (memAction === 'deleteNode') {
+              const nodeId = typeof body.nodeId === 'string' ? body.nodeId.trim() : '';
+              const resDel = await coordinator.deleteSummaryNode(charId, charName, nodeId);
+              if (!resDel.ok || !resDel.snapshot) {
+                return json(404, { error: '未找到指定摘要节点' });
+              }
+              return json(200, {
+                ok: true,
+                book: resDel.snapshot.book,
+                derived: resDel.snapshot.derived,
+                forestView: resDel.snapshot.forestView,
+                memory: readMemoryFiles(repoRoot, charId, charName),
+              });
+            }
+
+            if (memAction === 'mergeNodes') {
+              const nodeIds = Array.isArray(body.nodeIds)
+                ? body.nodeIds.filter((x): x is string => typeof x === 'string')
+                : [];
+              const { runner, summaryModel } = makeDistillRunner(cfg);
+              const resMerge = await coordinator.manualMergeNodes(charId, charName, nodeIds, runner, summaryModel);
+              if (!resMerge.ok || !resMerge.snapshot) {
+                return json(400, { error: resMerge.error || '合并节点失败' });
+              }
+              return json(200, {
+                ok: true,
+                summaryNode: resMerge.summaryNode,
+                book: resMerge.snapshot.book,
+                derived: resMerge.snapshot.derived,
+                forestView: resMerge.snapshot.forestView,
+                memory: readMemoryFiles(repoRoot, charId, charName),
+              });
+            }
+
+            if (memAction === 'updateShared') {
+              const shared = await coordinator.updateShared({
+                ...(body.publicCard && typeof body.publicCard === 'object'
+                  ? { publicCard: body.publicCard as Partial<SharedPublicCard> }
+                  : {}),
+                ...(Array.isArray(body.worldEvents)
+                  ? { worldEvents: body.worldEvents as WorldEventEntry[] }
+                  : {}),
+              });
+              return json(200, { ok: true, shared });
+            }
+
+            if (memAction === 'rebuild') {
+              const { runner, summaryModel } = makeDistillRunner(cfg);
+              const resRebuild = await coordinator.rebuildFromHistory(charId, charName, runner, {
+                chunkSize: cfg.memory?.consolidateEveryTurns ?? 6,
+                summaryModel,
+                maxWorldEvents: cfg.memory?.maxWorldEvents ?? 20,
+              });
+              const snap = await coordinator.loadSnapshot(charId, charName);
+              return json(200, {
+                ok: true,
+                result: resRebuild,
+                book: snap.book,
+                derived: snap.derived,
+                forestView: snap.forestView,
+                shared: snap.shared,
+                memory: readMemoryFiles(repoRoot, charId, charName),
+              });
+            }
+
+            // Legacy fallback: { charMemory, userProfile, worldEvents }
             const patch: { charMemory?: string; userProfile?: string; worldEvents?: string } = {};
             if (typeof body.charMemory === 'string') patch.charMemory = body.charMemory;
             if (typeof body.userProfile === 'string') patch.userProfile = body.userProfile;
@@ -901,8 +1098,28 @@ export function createChatBridgeMiddleware(
         }
 
         if (action === 'consolidate') {
-          void triggerConsolidation(model, cfg, rt);
-          return json(200, { ok: true, memoryUpdating: rt.memoryUpdating });
+          void (async () => {
+            const body = await readJsonBody(req).catch((): Record<string, unknown> => ({}));
+            const mode = body.mode === 'backfill_all' ? 'backfill_all' : 'incremental';
+            if (body.sync === true) {
+              const ok = await triggerConsolidation(model, cfg, rt, { mode });
+              const snap = await coordinator.loadSnapshot(charId, charName);
+              return json(200, {
+                ok,
+                memoryUpdating: rt.memoryUpdating,
+                unconsolidatedTurns: snap.unconsolidatedTurns,
+                dirtyLeaves: snap.dirtyLeaves,
+                book: snap.book,
+                derived: snap.derived,
+                forestView: snap.forestView,
+              });
+            }
+            void triggerConsolidation(model, cfg, rt, { mode });
+            json(200, { ok: true, mode, memoryUpdating: rt.memoryUpdating });
+          })().catch(err => {
+            if (!res.headersSent) json(400, { error: (err as Error).message });
+          });
+          return;
         }
 
         if (action === 'abort') {
@@ -944,7 +1161,7 @@ export function createChatBridgeMiddleware(
               return json(400, { error: '没有可重新生成的历史对话' });
             }
             const lastEntry = entries[entries.length - 1];
-            const delRes = deleteHistoryEntry(repoRoot, charId, entries.length - 1);
+            const delRes = await coordinator.deleteTurn(charId, charName, entries.length - 1);
             if (!delRes.deleted) {
               return json(400, { error: '删除上一条历史记录失败' });
             }
@@ -984,6 +1201,7 @@ export function createChatBridgeMiddleware(
             }
           };
 
+          let seenWorldEventId: string | null | undefined;
           const persistTurnAndScheduleMemory = (
             current: CharacterMemoryState,
             latestMemoryMtimeMs: number,
@@ -1000,6 +1218,9 @@ export function createChatBridgeMiddleware(
             updated.turnsInSession = (current.conversationId ? current.turnsInSession : 0) + 1;
             updated.lastActiveAt = new Date().toISOString();
             updated.lastMemoryMtimeMs = latestMemoryMtimeMs;
+            if (seenWorldEventId !== undefined) {
+              updated.lastSeenWorldEventId = seenWorldEventId;
+            }
             writeMemoryState(repoRoot, charId, updated);
 
             const every = cfg.memory?.consolidateEveryTurns ?? 6;
@@ -1040,34 +1261,54 @@ export function createChatBridgeMiddleware(
 
             const latestMemoryMtimeMs = getLatestMemoryMtimeMs(repoRoot, charId);
             const persona = readCharacterPersona(repoRoot, charId, charName);
-            const memoryBlock = buildMemoryContext(repoRoot, charId, charName, current, now);
             const stageProtocol = buildCompanionStageProtocol(charName);
 
-            const systemPrompt = [persona, '', stageProtocol, '', memoryBlock].join('\n');
-
-            // API profiles receive recent history turns; CLI harnesses reuse sessionId when supported
+            // API profiles receive recent non-omit history turns + v2 sliding-window memory;
+            // CLI harnesses reuse sessionId and inject full block on fresh/rotated or compact whisper on resume.
             let history: ChatMessage[] | undefined;
             let sessionId: string | null = current.conversationId;
             let incrementalContext: string | undefined;
             let rotateHandoffBlock = '';
+            let memoryBlock = '';
             const activeApiProfile = getActiveApiProfile(globalCfg);
+
             if (globalCfg.kind === 'openai-compatible') {
               sessionId = null;
-              const recent = readRecentHistory(repoRoot, charId, activeApiProfile.maxHistoryTurns);
+              const apiInj = await coordinator.buildApiInjection({
+                charId,
+                charName,
+                maxHistoryTurns: activeApiProfile.maxHistoryTurns,
+                currentUserMessage: message,
+                now,
+              });
+              memoryBlock = apiInj.systemMemoryBlock;
               history = [];
-              for (const h of recent) {
+              for (const h of apiInj.recentTurns) {
                 history.push({ role: 'user', content: h.user });
                 history.push({ role: 'assistant', content: h.assistant });
               }
             } else {
-              if (sessionId && shouldInjectCliIncrementalHeader(current, latestMemoryMtimeMs, now)) {
-                incrementalContext = buildIncrementalContextHeader(repoRoot, charId, charName, current, now);
+              const cliInj = await coordinator.buildCliInjection({
+                charId,
+                charName,
+                currentUserMessage: message,
+                sessionId,
+                now,
+              });
+              memoryBlock = cliInj.systemMemoryBlock;
+              if (sessionId && cliInj.incrementalContext) {
+                incrementalContext = cliInj.incrementalContext;
+              }
+              if (cliInj.incrementalResult?.latestWorldEventId !== undefined) {
+                seenWorldEventId = cliInj.incrementalResult.latestWorldEventId;
               }
               if (rotatedSession) {
-                const recentHandoff = readRecentHistory(repoRoot, charId, 4);
-                rotateHandoffBlock = buildAutoRotateHandoffBlock(recentHandoff, charName);
+                const recentNonOmit = cliInj.snapshot.history.filter(t => !t.omit).slice(-4);
+                rotateHandoffBlock = buildAutoRotateHandoffBlock(recentNonOmit, charName);
               }
             }
+
+            const systemPrompt = [persona, '', stageProtocol, '', memoryBlock].join('\n');
 
             const cliUserPrompt = [
               stageEventsBlock,

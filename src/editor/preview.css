@@ -2248,3 +2248,197 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .chat-chip-remove:hover {
   color: #ff9cb5;
 }
+
+/* ── Memory Ledger v2 Workbench (ChatHistoryModal) ── */
+.las-ledger-tabs {
+  flex-wrap: wrap;
+}
+.las-mem-health-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 198, 218, 0.22);
+}
+.las-mem-health-text {
+  font-size: 12.5px;
+  color: #e6dbe4;
+}
+.las-mem-health-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.las-history-head-left,
+.las-history-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.las-history-turn.is-omitted {
+  opacity: 0.56;
+  border-style: dashed;
+}
+.las-omit-btn.on {
+  background: rgba(245, 179, 86, 0.24);
+  border-color: rgba(245, 179, 86, 0.55);
+  color: #ffe2b3;
+}
+.las-badge.is-omit {
+  background: rgba(245, 179, 86, 0.22);
+  color: #ffe2b3;
+}
+.las-badge.is-warn {
+  background: rgba(235, 110, 87, 0.25);
+  color: #ffd0c8;
+}
+.las-badge.is-accent {
+  background: rgba(224, 85, 121, 0.25);
+  color: #ffd6e4;
+}
+.las-forest-list,
+.las-ledger-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.las-forest-card,
+.las-ledger-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.las-forest-card.is-selected {
+  border-color: rgba(255, 186, 210, 0.65);
+  background: rgba(224, 85, 121, 0.1);
+}
+.las-ledger-item.tier-pinned {
+  border-color: rgba(245, 201, 122, 0.42);
+}
+.las-ledger-item.tier-archive,
+.las-ledger-item.is-resolved {
+  opacity: 0.72;
+}
+.las-forest-card-head,
+.las-ledger-item-head,
+.las-forest-meta,
+.las-ledger-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.las-ledger-sec-head {
+  justify-content: space-between;
+}
+.las-forest-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.las-forest-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #f1f3fa;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.las-forest-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.las-forest-children {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+}
+.las-forest-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+  border-left: 2px solid rgba(255, 180, 204, 0.35);
+}
+.las-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.las-chip {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d7deee;
+}
+.las-chip.is-topic {
+  background: rgba(95, 138, 255, 0.18);
+  color: #cfe0ff;
+}
+.las-seg-group,
+.las-affinity-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.las-seg-group button.on,
+.las-affinity-bar button.on {
+  background: rgba(224, 85, 121, 0.3);
+  border-color: rgba(255, 190, 214, 0.65);
+  color: #fff;
+}
+.las-ledger-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+.las-rel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.las-focus-box {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.las-plan-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.las-plan-subhead {
+  font-size: 12px;
+  font-weight: 600;
+  color: #c8d0e4;
+}
+.las-shared-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: #fff;
+}

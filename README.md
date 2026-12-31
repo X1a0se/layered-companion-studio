@@ -24,8 +24,8 @@
 - **可视化「人设工坊」（Persona Studio）**：
   - 跨 Harness 通用的 `characters/<id>.persona.md` 规范。
   - 内置 **5 套预设人设模板**、**结构化引导表单**、**当前 AI 引擎一键生成/扩写人设**、**Markdown 原文精修**，并支持**现场试听语音与预览表情**。
-- **三层长期记忆与跨角色互相记忆**：
-  - 自动维护共享用户画像（`memory/shared/user-profile.md`）、跨角色公共见闻（`memory/shared/world-events.md`）与角色专属私密记忆（`memory/characters/<id>/memory.md`），由当前启用的 Harness 后台静默整理。
+- **纯对话长期记忆体系 v2 与跨角色传闻**：
+  - 采用微片段叶子事件重放（`book.json`）+ `L0/L1/L2` 摘要森林 + 本地 `<5ms` 三路 RRF 闪回检索 + 生活小档案三层投放闸门 + 防全知认知边界与双轴情感系统，内置四标签页「记忆账本」工作台并自动同步只读 `memory.md` 镜像与滚动备份。
 
 ---
 

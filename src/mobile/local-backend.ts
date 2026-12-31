@@ -57,6 +57,16 @@ import {
   normalizeChatterBank,
   normalizeChatterLine,
 } from '../editor/companion-chatter';
+import {
+  generateStableId,
+  MemoryCoordinator,
+  type ManualMemoryOp,
+  type SharedPublicCard,
+  type WorldEventEntry,
+} from '../memory';
+import { IndexedDbMemoryAdapter } from './memory-idb-adapter';
+
+const mobileCoordinator = new MemoryCoordinator(new IndexedDbMemoryAdapter());
 
 type RawFetch = typeof window.fetch;
 
@@ -140,34 +150,6 @@ async function callMobileApiChat(
   });
 }
 
-function buildMemoryBlock(
-  charName: string,
-  files: { userProfile: string; worldEvents: string; charMemory: string },
-  lastActiveAt: string | null,
-): string {
-  const nowStr = new Date().toLocaleString('zh-CN', { hour12: false });
-  let gapHint = '这是你们今天的新对话。';
-  if (lastActiveAt) {
-    const diffMin = Math.round((Date.now() - Date.parse(lastActiveAt)) / 60000);
-    if (diffMin < 10) gapHint = '你们刚刚才聊过。';
-    else if (diffMin < 180) gapHint = `距离上次聊天大约过了 ${diffMin} 分钟。`;
-    else {
-      const hrs = Math.round(diffMin / 60);
-      gapHint = `距离上次聊天大约过了 ${hrs} 小时。`;
-    }
-  }
-  return [
-    `【长期记忆与时间感知（供自然融入，绝不提及“记忆文件”）】`,
-    `- 当前时间：${nowStr}（${gapHint}）`,
-    `### 关于用户`,
-    files.userProfile.slice(0, 1200),
-    `### 跨角色公共见闻`,
-    files.worldEvents.slice(0, 1000),
-    `### ${charName} 的专属私密记忆`,
-    files.charMemory.slice(0, 1500),
-  ].join('\n');
-}
-
 export function appendMobileWorldEvent(
   existing: string,
   charName: string,
@@ -193,60 +175,37 @@ export function appendMobileWorldEvent(
   ].join('\n');
 }
 
-async function consolidateMemoryOnMobile(rawFetch: RawFetch, model: string, charId: string, charName: string): Promise<boolean> {
+async function consolidateMemoryOnMobile(
+  rawFetch: RawFetch,
+  model: string,
+  charId: string,
+  charName: string,
+  mode: 'incremental' | 'backfill_all' = 'incremental',
+): Promise<boolean> {
   if (memoryUpdatingByModel.get(model)) return false;
   const harness = await readMobileHarnessConfig();
   const activeProfile = getActiveApiProfile(harness);
   if (!activeProfile.baseUrl.trim() || !activeProfile.model.trim()) return false;
-  const history = await readMobileHistory(charId);
-  const state = await readMobileMemoryState(charId);
-  if (history.length <= state.lastConsolidatedLine) return false;
 
   memoryUpdatingByModel.set(model, true);
   try {
-    const recent = history.slice(Math.max(0, state.lastConsolidatedLine)).slice(-16);
-    const files = await readMobileMemoryFiles(charId);
-    const transcript = recent.map(h => `用户: ${h.user}\n${charName}: ${h.assistant}`).join('\n---\n');
-    const prompt = [
-      `你是长期记忆整理助手。请结合以下新对话，更新用户画像与角色私密记忆，并判断是否需要追加一条跨角色公共见闻（50字以内第三人称简述，无则填 null），严格返回 JSON：`,
-      `{"userProfile":"...","charMemory":"...","worldEvent":null}`,
-      `现有 userProfile:\n${files.userProfile}`,
-      `现有 charMemory:\n${files.charMemory}`,
-      `新对话:\n${transcript}`,
-    ].join('\n\n');
-
-    const raw = await callMobileApiChat(rawFetch, activeProfile, [{ role: 'user', content: prompt }], {
-      modelOverride: activeProfile.summaryModel || activeProfile.model,
-      temperature: 0.3,
-      timeoutMs: 60_000,
-    });
-    const match = /\{[\s\S]*\}/.exec(raw);
-    if (match) {
-      const parsed = JSON.parse(match[0]) as {
-        userProfile?: string;
-        worldEvent?: string | null;
-        worldEvents?: string;
-        charMemory?: string;
-      };
-      const rawWorldEvent =
-        typeof parsed.worldEvent === 'string' && parsed.worldEvent.trim()
-          ? parsed.worldEvent.trim()
-          : (typeof parsed.worldEvents === 'string' && parsed.worldEvents.trim()
-              ? parsed.worldEvents.trim()
-              : null);
-      const nextWorldEvents = rawWorldEvent
-        ? appendMobileWorldEvent(files.worldEvents, charName, rawWorldEvent, 20)
-        : null;
-      await writeMobileMemoryFiles(charId, {
-        ...(typeof parsed.userProfile === 'string' && parsed.userProfile.trim() ? { userProfile: parsed.userProfile.trim() } : {}),
-        ...(nextWorldEvents ? { worldEvents: nextWorldEvents } : {}),
-        ...(typeof parsed.charMemory === 'string' && parsed.charMemory.trim() ? { charMemory: parsed.charMemory.trim() } : {}),
-      });
-    }
-    state.lastConsolidatedAt = new Date().toISOString();
-    state.lastConsolidatedLine = history.length;
-    await writeMobileMemoryState(charId, state);
-    return true;
+    const res = await mobileCoordinator.consolidate(
+      charId,
+      charName,
+      async (prompt, modelOverride) =>
+        callMobileApiChat(rawFetch, activeProfile, [{ role: 'user', content: prompt }], {
+          modelOverride: modelOverride || activeProfile.summaryModel || activeProfile.model,
+          temperature: 0.2,
+          timeoutMs: 60_000,
+        }),
+      {
+        mode,
+        chunkSize: 6,
+        summaryModel: activeProfile.summaryModel || activeProfile.model,
+        maxWorldEvents: 20,
+      },
+    );
+    return res.updated;
   } catch {
     return false;
   } finally {
@@ -741,8 +700,7 @@ export async function handleMobileBackendFetch(
         const recentLines = Array.isArray(body.recentLines)
           ? body.recentLines.filter((x): x is string => typeof x === 'string').slice(-4)
           : [];
-        const mem = await readMobileMemoryFiles(model);
-        const memorySnippet = [mem.userProfile.slice(0, 350), mem.charMemory.slice(0, 450)].filter(Boolean).join('\n');
+        const memorySnippet = await mobileCoordinator.buildIdleChatterSnippet(model, charName);
         const prompt = buildLiveIdleChatterPrompt(charName, persona, { memorySnippet, recentLines });
         const raw = await callMobileApiChat(rawFetch, getActiveApiProfile(harness), [{ role: 'user', content: prompt }], {
           temperature: 0.9,
@@ -865,12 +823,13 @@ export async function handleMobileBackendFetch(
     }
 
     if (action === 'history') {
-      const entries = await readMobileHistory(charId);
       if (method === 'GET') {
         const limit = Math.min(500, Math.max(1, Number(urlObj.searchParams.get('limit') || 300)));
-        const sliced = entries.slice(-limit).map((e, i) => ({
+        const snap = await mobileCoordinator.loadSnapshot(charId, charName);
+        const start = Math.max(0, snap.history.length - limit);
+        const sliced = snap.history.slice(start).map((e, i) => ({
           ...e,
-          index: Math.max(0, entries.length - limit) + i,
+          index: start + i,
         }));
         const files = await readMobileMemoryFiles(charId);
         return jsonResponse({
@@ -879,8 +838,14 @@ export async function handleMobileBackendFetch(
           charName,
           characterId: charId,
           characterName: charName,
-          total: entries.length,
+          total: snap.history.length,
           entries: sliced,
+          unconsolidatedTurns: snap.unconsolidatedTurns,
+          dirtyLeaves: snap.dirtyLeaves,
+          book: snap.book,
+          derived: snap.derived,
+          forestView: snap.forestView,
+          shared: snap.shared,
           memory: {
             charMemory: files.charMemory,
             userProfile: files.userProfile,
@@ -888,32 +853,146 @@ export async function handleMobileBackendFetch(
           },
         });
       }
+      if ((method === 'PATCH' || method === 'POST') && idxStr !== undefined) {
+        const idx = Number(idxStr);
+        const body = await readRequestJson(init);
+        const resToggle = await mobileCoordinator.toggleTurnOmit(charId, charName, idx, body.omit === true);
+        if (!resToggle.ok || !resToggle.snapshot) return jsonResponse({ error: '记录不存在' }, 404);
+        return jsonResponse({
+          ok: true,
+          index: idx,
+          omit: body.omit === true,
+          unconsolidatedTurns: resToggle.snapshot.unconsolidatedTurns,
+          dirtyLeaves: resToggle.snapshot.dirtyLeaves,
+          book: resToggle.snapshot.book,
+          derived: resToggle.snapshot.derived,
+          forestView: resToggle.snapshot.forestView,
+          shared: resToggle.snapshot.shared,
+        });
+      }
       if (method === 'DELETE' && idxStr !== undefined) {
         const idx = Number(idxStr);
-        if (idx >= 0 && idx < entries.length) {
-          entries.splice(idx, 1);
-          await writeMobileHistory(charId, entries);
-        }
-        return jsonResponse({ ok: true, total: entries.length });
+        const resDel = await mobileCoordinator.deleteTurn(charId, charName, idx);
+        return jsonResponse({
+          ok: resDel.deleted,
+          total: resDel.totalLines,
+          unconsolidatedTurns: resDel.snapshot?.unconsolidatedTurns ?? 0,
+          dirtyLeaves: resDel.snapshot?.dirtyLeaves ?? 0,
+          book: resDel.snapshot?.book,
+          derived: resDel.snapshot?.derived,
+          forestView: resDel.snapshot?.forestView,
+        });
       }
       if (method === 'DELETE') {
-        await writeMobileHistory(charId, []);
-        const state = await readMobileMemoryState(charId);
-        state.turnsInSession = 0;
-        state.lastConsolidatedLine = 0;
-        await writeMobileMemoryState(charId, state);
-        return jsonResponse({ ok: true });
+        const resetBook = urlObj.searchParams.get('resetBook') === '1' || urlObj.searchParams.get('resetBook') === 'true';
+        const snap = await mobileCoordinator.clearHistory(charId, charName, { resetBook });
+        return jsonResponse({ ok: true, book: snap.book, derived: snap.derived, forestView: snap.forestView });
       }
     }
 
     if (action === 'memory') {
       if (method === 'GET') {
+        const snap = await mobileCoordinator.loadSnapshot(charId, charName);
         const files = await readMobileMemoryFiles(charId);
-        const state = await readMobileMemoryState(charId);
-        return jsonResponse({ model, charId, charName, ...files, state });
+        return jsonResponse({
+          model,
+          charId,
+          charName,
+          unconsolidatedTurns: snap.unconsolidatedTurns,
+          dirtyLeaves: snap.dirtyLeaves,
+          book: snap.book,
+          derived: snap.derived,
+          forestView: snap.forestView,
+          shared: snap.shared,
+          ...files,
+          state: snap.state,
+        });
       }
       if (method === 'POST') {
         const body = await readRequestJson(init);
+        const memAction = typeof body.action === 'string' ? body.action : '';
+
+        if (memAction === 'manualOp') {
+          const rawOp = (body.op && typeof body.op === 'object' ? body.op : null) as Record<string, unknown> | null;
+          if (!rawOp || typeof rawOp.op !== 'string') return jsonResponse({ error: 'Missing manualOp payload' }, 400);
+          const fullOp = {
+            ...rawOp,
+            id: typeof rawOp.id === 'string' && rawOp.id ? rawOp.id : generateStableId('op'),
+            ts: typeof rawOp.ts === 'string' && rawOp.ts ? rawOp.ts : new Date().toISOString(),
+          } as ManualMemoryOp;
+          const snap = await mobileCoordinator.applyManualOp(charId, charName, fullOp);
+          return jsonResponse({ ok: true, book: snap.book, derived: snap.derived, forestView: snap.forestView, shared: snap.shared });
+        }
+
+        if (memAction === 'editNode') {
+          const resEdit = await mobileCoordinator.editSummaryNode(
+            charId,
+            charName,
+            typeof body.nodeId === 'string' ? body.nodeId : '',
+            typeof body.text === 'string' ? body.text : '',
+          );
+          if (!resEdit.ok || !resEdit.snapshot) return jsonResponse({ error: '未找到指定摘要节点' }, 404);
+          return jsonResponse({ ok: true, book: resEdit.snapshot.book, derived: resEdit.snapshot.derived, forestView: resEdit.snapshot.forestView });
+        }
+
+        if (memAction === 'deleteNode') {
+          const resDel = await mobileCoordinator.deleteSummaryNode(
+            charId,
+            charName,
+            typeof body.nodeId === 'string' ? body.nodeId : '',
+          );
+          if (!resDel.ok || !resDel.snapshot) return jsonResponse({ error: '未找到指定摘要节点' }, 404);
+          return jsonResponse({ ok: true, book: resDel.snapshot.book, derived: resDel.snapshot.derived, forestView: resDel.snapshot.forestView });
+        }
+
+        if (memAction === 'mergeNodes') {
+          const activeProfile = getActiveApiProfile(harness);
+          const nodeIds = Array.isArray(body.nodeIds)
+            ? body.nodeIds.filter((x): x is string => typeof x === 'string')
+            : [];
+          const resMerge = await mobileCoordinator.manualMergeNodes(
+            charId,
+            charName,
+            nodeIds,
+            async (prompt, modelOverride) =>
+              callMobileApiChat(rawFetch, activeProfile, [{ role: 'user', content: prompt }], {
+                modelOverride: modelOverride || activeProfile.summaryModel || activeProfile.model,
+                temperature: 0.2,
+                timeoutMs: 60_000,
+              }),
+            activeProfile.summaryModel || activeProfile.model,
+          );
+          if (!resMerge.ok || !resMerge.snapshot) return jsonResponse({ error: resMerge.error || '合并失败' }, 400);
+          return jsonResponse({ ok: true, summaryNode: resMerge.summaryNode, book: resMerge.snapshot.book, derived: resMerge.snapshot.derived, forestView: resMerge.snapshot.forestView });
+        }
+
+        if (memAction === 'updateShared') {
+          const shared = await mobileCoordinator.updateShared({
+            ...(body.publicCard && typeof body.publicCard === 'object'
+              ? { publicCard: body.publicCard as Partial<SharedPublicCard> }
+              : {}),
+            ...(Array.isArray(body.worldEvents) ? { worldEvents: body.worldEvents as WorldEventEntry[] } : {}),
+          });
+          return jsonResponse({ ok: true, shared });
+        }
+
+        if (memAction === 'rebuild') {
+          const activeProfile = getActiveApiProfile(harness);
+          const resRebuild = await mobileCoordinator.rebuildFromHistory(
+            charId,
+            charName,
+            async (prompt, modelOverride) =>
+              callMobileApiChat(rawFetch, activeProfile, [{ role: 'user', content: prompt }], {
+                modelOverride: modelOverride || activeProfile.summaryModel || activeProfile.model,
+                temperature: 0.2,
+                timeoutMs: 60_000,
+              }),
+            { chunkSize: 6, summaryModel: activeProfile.summaryModel || activeProfile.model, maxWorldEvents: 20 },
+          );
+          const snap = await mobileCoordinator.loadSnapshot(charId, charName);
+          return jsonResponse({ ok: true, result: resRebuild, book: snap.book, derived: snap.derived, forestView: snap.forestView, shared: snap.shared });
+        }
+
         await writeMobileMemoryFiles(charId, {
           userProfile: typeof body.userProfile === 'string' ? body.userProfile : undefined,
           worldEvents: typeof body.worldEvents === 'string' ? body.worldEvents : undefined,
@@ -932,8 +1011,10 @@ export async function handleMobileBackendFetch(
     }
 
     if (action === 'consolidate' && method === 'POST') {
-      const ok = await consolidateMemoryOnMobile(rawFetch, model, charId, charName);
-      return jsonResponse({ ok });
+      const body = await readRequestJson(init).catch((): Record<string, unknown> => ({}));
+      const mode = body.mode === 'backfill_all' ? 'backfill_all' : 'incremental';
+      const ok = await consolidateMemoryOnMobile(rawFetch, model, charId, charName, mode);
+      return jsonResponse({ ok, mode });
     }
 
     if (action === 'abort' && method === 'POST') {
@@ -1046,21 +1127,24 @@ export async function handleMobileBackendFetch(
 
       busyByModel.set(model, true);
       try {
-        const [persona, memFiles, memState, history] = await Promise.all([
+        const activeProfile = getActiveApiProfile(harness);
+        const maxTurns = Math.max(2, activeProfile.maxHistoryTurns || 12);
+        const [persona, apiInj, memState] = await Promise.all([
           readMobilePersona(model, charName),
-          readMobileMemoryFiles(charId),
+          mobileCoordinator.buildApiInjection({
+            charId,
+            charName,
+            maxHistoryTurns: maxTurns,
+            currentUserMessage: message,
+          }),
           readMobileMemoryState(charId),
-          readMobileHistory(charId),
         ]);
 
         const stageProtocol = buildCompanionStageProtocol(charName);
-        const memoryBlock = buildMemoryBlock(charName, memFiles, memState.lastActiveAt);
-        const systemPrompt = [persona, '', stageProtocol, '', memoryBlock].join('\n');
+        const systemPrompt = [persona, '', stageProtocol, '', apiInj.systemMemoryBlock].join('\n');
 
-        const activeProfile = getActiveApiProfile(harness);
-        const maxTurns = Math.max(2, activeProfile.maxHistoryTurns || 12);
         const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt }];
-        for (const h of history.slice(-maxTurns)) {
+        for (const h of apiInj.recentTurns) {
           messages.push({ role: 'user', content: h.user });
           messages.push({ role: 'assistant', content: h.assistant });
         }
@@ -1113,8 +1197,12 @@ export async function handleMobileBackendFetch(
           return jsonResponse({ error: '已取消' }, 499);
         }
 
-        history.push({ ts: new Date().toISOString(), user: historyUserText, assistant: finalReplyText || rawReply });
-        await writeMobileHistory(charId, history.slice(-400));
+        const { totalLines } = await mobileCoordinator.appendTurn(
+          charId,
+          charName,
+          historyUserText,
+          finalReplyText || rawReply,
+        );
         deletedRegenerateEntry = null;
 
         memState.turnsInSession = (memState.turnsInSession || 0) + 1;
@@ -1122,7 +1210,7 @@ export async function handleMobileBackendFetch(
         await writeMobileMemoryState(charId, memState);
 
         const every = cfg.memory?.consolidateEveryTurns ?? 6;
-        if (history.length - memState.lastConsolidatedLine >= every) {
+        if (totalLines - memState.lastConsolidatedLine >= every) {
           void consolidateMemoryOnMobile(rawFetch, model, charId, charName);
         }
 

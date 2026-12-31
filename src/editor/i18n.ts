@@ -245,6 +245,72 @@ export interface UiStrings {
   refresh: string;
   close: string;
   cancel: string;
+  // Memory Ledger v2
+  tabSummaries: string;
+  tabDetails: string;
+  tabBonds: string;
+  memHealthSummary: (unconsolidated: number, dirty: number) => string;
+  memHealthClean: string;
+  memBackfillAll: string;
+  memConsolidating: string;
+  memOmitBtn: string;
+  memOmittedBadge: string;
+  memUnomitBtn: string;
+  memForestEmpty: string;
+  memMergeSelected: (count: number) => string;
+  memMerging: string;
+  memNodeLeaf: string;
+  memNodeSeed: string;
+  memNodeDirty: string;
+  memNodeLevel: (lvl: number) => string;
+  memExpandChildren: (count: number) => string;
+  memCollapseChildren: string;
+  memEdit: string;
+  memSave: string;
+  memDelete: string;
+  memLifeTitle: string;
+  memLifeUser: string;
+  memLifeChar: string;
+  memTierPinned: string;
+  memTierActive: string;
+  memTierArchive: string;
+  memLifeAddPlaceholder: string;
+  memLifeAnchorsPlaceholder: string;
+  memLifeUntilLabel: string;
+  memAddBtn: string;
+  memKnowledgeTitle: string;
+  memKnowledgeHint: string;
+  memKnowledgeAddPlaceholder: string;
+  memRelTitle: string;
+  memRelRelationLabel: string;
+  memRelRelationPh: string;
+  memRelInnerLabel: string;
+  memRelOuterLabel: string;
+  memRelNoteLabel: string;
+  memRelNotePh: string;
+  memRelUnknown: string;
+  memFocusTitle: string;
+  memFocusEmpty: string;
+  memFocusClear: string;
+  memPlansTitle: string;
+  memPlansOpen: string;
+  memPlansResolved: string;
+  memPlanKindPromise: string;
+  memPlanKindFollowup: string;
+  memPlanAddPh: string;
+  memPlanTimePh: string;
+  memPlanDone: string;
+  memPlanCancelled: string;
+  memPlanFailed: string;
+  memPlanReopen: string;
+  memPlanReasonPh: string;
+  memSharedSectionTitle: string;
+  memPublicCardTitle: string;
+  memPublicNicknamePh: string;
+  memPublicTimezonePh: string;
+  memPublicNotesPh: string;
+  memWorldEventsEmpty: string;
+  memActionDone: string;
   // Persona Studio
   personaTitle: string;
   personaSubPrefix: string;
@@ -693,6 +759,71 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     refresh: '刷新',
     close: '关闭',
     cancel: '取消',
+    tabSummaries: '🌲 摘要森林',
+    tabDetails: '📒 生活与认知',
+    tabBonds: '💞 约定与情感',
+    memHealthSummary: (u, d) => `未归档 ${u} 轮${d > 0 ? ` · 待重摘脏片段 ${d} 个` : ''}`,
+    memHealthClean: '所有对话已归档，记忆账本状态健康',
+    memBackfillAll: '⚡ 批量补摘全部',
+    memConsolidating: '整理中…',
+    memOmitBtn: '🎭 番外忽略',
+    memOmittedBadge: '已忽略，不计入记忆',
+    memUnomitBtn: '恢复计入',
+    memForestEmpty: '还没有归档的记忆片段，聊满几轮或点击「立即整理」即可生成。',
+    memMergeSelected: c => `🔗 手动合并压缩 (${c})`,
+    memMerging: '合并压缩中…',
+    memNodeLeaf: '片段 L0',
+    memNodeSeed: '种子记忆',
+    memNodeDirty: '待重摘',
+    memNodeLevel: lvl => `总结 L${lvl}`,
+    memExpandChildren: c => `展开下层 (${c})`,
+    memCollapseChildren: '收起下层',
+    memEdit: '编辑',
+    memSave: '保存',
+    memDelete: '删除',
+    memLifeTitle: '生活小档案（记住 ≠ 每回合硬提）',
+    memLifeUser: '关于你',
+    memLifeChar: '关于角色',
+    memTierPinned: '📌 置顶常驻',
+    memTierActive: '✨ 活跃时效',
+    memTierArchive: '📦 沉降归档',
+    memLifeAddPlaceholder: '新增一条生活习惯/偏好/近况…',
+    memLifeAnchorsPlaceholder: '触发锚点词（逗号分隔，如：咖啡, 熬夜）',
+    memLifeUntilLabel: '到期日',
+    memAddBtn: '+ 新增',
+    memKnowledgeTitle: '认知边界清单（她知道 / 以为的你的事）',
+    memKnowledgeHint: '防全知隔离：仅列于此或当前对话提及的用户私事才为她所知，可随时补录或纠偏。',
+    memKnowledgeAddPlaceholder: '例如：用户告诉过她自己最近在写 TypeScript 项目…',
+    memRelTitle: '双轴关系与对话氛围',
+    memRelRelationLabel: '关系定位',
+    memRelRelationPh: '例如：亲密搭档 / 嘴硬心软的妹妹',
+    memRelInnerLabel: '内心好感',
+    memRelOuterLabel: '外在态度',
+    memRelNoteLabel: '关系备注',
+    memRelNotePh: '描述两人的相处模式或反差感…',
+    memRelUnknown: '未定',
+    memFocusTitle: '当前对话氛围卡',
+    memFocusEmpty: '暂无记录的对话氛围快照',
+    memFocusClear: '清空氛围卡',
+    memPlansTitle: '约定与挂念簿',
+    memPlansOpen: '进行中',
+    memPlansResolved: '已了结',
+    memPlanKindPromise: '双向约定',
+    memPlanKindFollowup: '待跟进话题',
+    memPlanAddPh: '新增一条约定或挂念…',
+    memPlanTimePh: '目标时机（可选，如：周末晚上）',
+    memPlanDone: '已兑现',
+    memPlanCancelled: '已取消',
+    memPlanFailed: '未达成',
+    memPlanReopen: '重开',
+    memPlanReasonPh: '可选：补充一句了结原因…',
+    memSharedSectionTitle: '🌐 跨角色公共传闻与公开名片',
+    memPublicCardTitle: '极简公开名片（默认全空，仅填写后才跨角色共享）',
+    memPublicNicknamePh: '公开称呼（可选）',
+    memPublicTimezonePh: '时区（可选，如 Asia/Shanghai）',
+    memPublicNotesPh: '希望所有角色都知道的极简公开备注（可选）',
+    memWorldEventsEmpty: '暂无跨角色公共传闻',
+    memActionDone: '已更新记忆账本',
     personaTitle: '🎭 人设工坊',
     personaSubPrefix: '统一保存为跨 Harness 通用的 ',
     personaSubSuffix: '，切换任何 CLI 或直连 API 都能保持角色灵魂一致。',
@@ -1140,6 +1271,71 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     refresh: 'Refresh',
     close: 'Close',
     cancel: 'Cancel',
+    tabSummaries: '🌲 Summary Forest',
+    tabDetails: '📒 Life & Knowledge',
+    tabBonds: '💞 Plans & Bonds',
+    memHealthSummary: (u, d) => `${u} unconsolidated turns${d > 0 ? ` · ${d} dirty leaves` : ''}`,
+    memHealthClean: 'All turns archived — memory ledger is clean',
+    memBackfillAll: '⚡ Backfill All',
+    memConsolidating: 'Consolidating…',
+    memOmitBtn: '🎭 Omit',
+    memOmittedBadge: 'Omitted from memory',
+    memUnomitBtn: 'Restore',
+    memForestEmpty: 'No archived summary nodes yet. Chat a few turns or click Consolidate.',
+    memMergeSelected: c => `🔗 Merge Selected (${c})`,
+    memMerging: 'Merging…',
+    memNodeLeaf: 'Episode L0',
+    memNodeSeed: 'Seed',
+    memNodeDirty: 'Dirty',
+    memNodeLevel: lvl => `Summary L${lvl}`,
+    memExpandChildren: c => `Expand (${c})`,
+    memCollapseChildren: 'Collapse',
+    memEdit: 'Edit',
+    memSave: 'Save',
+    memDelete: 'Delete',
+    memLifeTitle: 'Life Details (Remembered ≠ Mentioned Every Turn)',
+    memLifeUser: 'About You',
+    memLifeChar: 'About Character',
+    memTierPinned: '📌 Pinned',
+    memTierActive: '✨ Active',
+    memTierArchive: '📦 Archive',
+    memLifeAddPlaceholder: 'Add a habit, preference, or recent status…',
+    memLifeAnchorsPlaceholder: 'Anchor keywords (comma-separated)',
+    memLifeUntilLabel: 'Until',
+    memAddBtn: '+ Add',
+    memKnowledgeTitle: 'Epistemic Boundary (What She Knows / Believes)',
+    memKnowledgeHint: 'Anti-omniscience isolation: only facts listed here or spoken in the current chat are known to her.',
+    memKnowledgeAddPlaceholder: 'e.g., User told her they are working on a TypeScript project…',
+    memRelTitle: 'Dual-Axis Relationship & Dialogue Vibe',
+    memRelRelationLabel: 'Relationship',
+    memRelRelationPh: 'e.g., Close partner / Tsundere junior',
+    memRelInnerLabel: 'Inner Affinity',
+    memRelOuterLabel: 'Outer Attitude',
+    memRelNoteLabel: 'Notes',
+    memRelNotePh: 'Describe relationship dynamic or contrast…',
+    memRelUnknown: 'Unset',
+    memFocusTitle: 'Current Dialogue Vibe Card',
+    memFocusEmpty: 'No active dialogue vibe snapshot',
+    memFocusClear: 'Clear Vibe',
+    memPlansTitle: 'Promises & Follow-ups',
+    memPlansOpen: 'Open',
+    memPlansResolved: 'Resolved',
+    memPlanKindPromise: 'Promise',
+    memPlanKindFollowup: 'Follow-up',
+    memPlanAddPh: 'Add a promise or follow-up topic…',
+    memPlanTimePh: 'Target timing (optional)',
+    memPlanDone: 'Done',
+    memPlanCancelled: 'Cancelled',
+    memPlanFailed: 'Failed',
+    memPlanReopen: 'Reopen',
+    memPlanReasonPh: 'Optional resolution note…',
+    memSharedSectionTitle: '🌐 Cross-Character Rumors & Public Card',
+    memPublicCardTitle: 'Minimal Public Card (empty by default; shared only if filled)',
+    memPublicNicknamePh: 'Public nickname (optional)',
+    memPublicTimezonePh: 'Timezone (optional)',
+    memPublicNotesPh: 'Minimal public notes visible to all characters (optional)',
+    memWorldEventsEmpty: 'No cross-character rumors yet',
+    memActionDone: 'Memory ledger updated',
     personaTitle: '🎭 Persona Studio',
     personaSubPrefix: 'Saved as a cross-harness ',
     personaSubSuffix: ' so your character keeps the same soul across every CLI and API.',
@@ -1587,6 +1783,71 @@ export const I18N: Record<UiLanguage, UiStrings> = {
     refresh: '更新',
     close: '閉じる',
     cancel: 'キャンセル',
+    tabSummaries: '🌲 要約フォレスト',
+    tabDetails: '📒 生活と認知',
+    tabBonds: '💞 約束と関係',
+    memHealthSummary: (u, d) => `未整理 ${u} ターン${d > 0 ? ` · 要再抽出 ${d} 件` : ''}`,
+    memHealthClean: 'すべての会話が整理済みです',
+    memBackfillAll: '⚡ すべて一括整理',
+    memConsolidating: '整理中…',
+    memOmitBtn: '🎭 番外除外',
+    memOmittedBadge: '除外済み（記憶対象外）',
+    memUnomitBtn: '記憶に戻す',
+    memForestEmpty: 'まだ整理された記憶ノードがありません。会話するか「記憶を整理」を押してください。',
+    memMergeSelected: c => `🔗 選択ノードを統合 (${c})`,
+    memMerging: '統合中…',
+    memNodeLeaf: '断片 L0',
+    memNodeSeed: 'シード記憶',
+    memNodeDirty: '要再抽出',
+    memNodeLevel: lvl => `要約 L${lvl}`,
+    memExpandChildren: c => `下位を展開 (${c})`,
+    memCollapseChildren: '閉じる',
+    memEdit: '編集',
+    memSave: '保存',
+    memDelete: '削除',
+    memLifeTitle: '生活メモ（覚えている ≠ 毎回話す）',
+    memLifeUser: 'あなたについて',
+    memLifeChar: 'キャラについて',
+    memTierPinned: '📌 固定常駐',
+    memTierActive: '✨ アクティブ',
+    memTierArchive: '📦 アーカイブ',
+    memLifeAddPlaceholder: '習慣・好み・近況を追加…',
+    memLifeAnchorsPlaceholder: '起動キーワード（カンマ区切り）',
+    memLifeUntilLabel: '期限',
+    memAddBtn: '+ 追加',
+    memKnowledgeTitle: '認知境界リスト（彼女が知っている／思っていること）',
+    memKnowledgeHint: '全知防止：ここに記録されたこと、または今の会話で話したことだけを彼女は知っています。',
+    memKnowledgeAddPlaceholder: '例：最近 TypeScript プロジェクトを進めていると話した…',
+    memRelTitle: '二軸関係と会話ムード',
+    memRelRelationLabel: '関係性',
+    memRelRelationPh: '例：親しい相棒 / ツンデレな後輩',
+    memRelInnerLabel: '内面の好感',
+    memRelOuterLabel: '外面の態度',
+    memRelNoteLabel: '関係メモ',
+    memRelNotePh: '距離感やギャップのメモ…',
+    memRelUnknown: '未設定',
+    memFocusTitle: '現在の会話ムードカード',
+    memFocusEmpty: '現在のムード記録はありません',
+    memFocusClear: 'クリア',
+    memPlansTitle: '約束と気がかり帳',
+    memPlansOpen: '進行中',
+    memPlansResolved: '完了済み',
+    memPlanKindPromise: '約束',
+    memPlanKindFollowup: '続きの話題',
+    memPlanAddPh: '約束や気がかりを追加…',
+    memPlanTimePh: '時期（任意）',
+    memPlanDone: '達成',
+    memPlanCancelled: 'キャンセル',
+    memPlanFailed: '未達成',
+    memPlanReopen: '再開',
+    memPlanReasonPh: '理由メモ（任意）…',
+    memSharedSectionTitle: '🌐 キャラ間の噂と公開カード',
+    memPublicCardTitle: '最小公開カード（未入力なら共有されません）',
+    memPublicNicknamePh: '公開ニックネーム（任意）',
+    memPublicTimezonePh: 'タイムゾーン（任意）',
+    memPublicNotesPh: '全キャラに公開する最小メモ（任意）',
+    memWorldEventsEmpty: 'キャラ間の噂はまだありません',
+    memActionDone: '記憶帳を更新しました',
     personaTitle: '🎭 ペルソナ工房',
     personaSubPrefix: '全 Harness 共通の ',
     personaSubSuffix: ' に保存されるため、CLI や直結 API を切り替えてもキャラの個性が保たれます。',

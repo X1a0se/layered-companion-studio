@@ -1,21 +1,27 @@
-// Three-tier local file memory for multi-character long-term & cross-character shared memory:
-//   memory/shared/user-profile.md          — stable user facts known by all characters
-//   memory/shared/world-events.md          — recent cross-character public events ("mutual memory")
-//   memory/characters/<id>/memory.md       — private long-term memory for one character
-//   memory/characters/<id>/history.jsonl   — append-only raw dialogue archive
-//   memory/characters/<id>/state.json      — session tracking (conversationId, turns, timestamps)
+// Desktop memory store facade: bridges v2 MemoryCoordinator (src/memory/* + NodeFsMemoryAdapter)
+// while preserving every v1 exported function signature for seamless backward compatibility.
 import {
   appendFileSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   statSync,
-  unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
+import {
+  formatLocalTime,
+  formatTimeGap,
+  generateStableId,
+  MemoryCoordinator,
+  reconcileBookWithHistory,
+  sanitizeHistoryTextPure,
+  type HistoryTurn,
+  type MemoryDistillRunner,
+} from '../memory';
+import { createRollingBackup, NodeFsMemoryAdapter } from './memory-fs-adapter';
+
+export { formatLocalTime, formatTimeGap, type MemoryDistillRunner };
 
 export interface CharacterMemoryState {
   conversationId: string | null;
@@ -23,8 +29,11 @@ export interface CharacterMemoryState {
   lastActiveAt: string | null;
   /** Number of lines in history.jsonl already consolidated into memory files. */
   lastConsolidatedLine: number;
-  /** Latest mtimeMs across user-profile.md, memory.md, and world-events.md seen by the active CLI session. */
+  lastConsolidatedAt?: string | null;
+  /** Latest mtimeMs across memory files seen by the active CLI session. */
   lastMemoryMtimeMs?: number;
+  lastBookUpdatedAt?: number;
+  lastSeenWorldEventId?: string | null;
 }
 
 export interface MemoryPatchOps {
@@ -35,17 +44,17 @@ export interface MemoryPatchOps {
 }
 
 export interface HistoryEntry {
+  id?: string;
   ts: string;
   user: string;
   assistant: string;
+  omit?: boolean;
 }
 
 export interface MemoryOptions {
   summaryModel?: string;
   maxWorldEvents?: number;
 }
-
-export type MemoryDistillRunner = (prompt: string, summaryModel?: string) => Promise<string>;
 
 const DEFAULT_USER_PROFILE = `# 用户基础画像（所有角色共享）
 
@@ -67,6 +76,10 @@ const defaultCharMemory = (charName: string) => `# ${charName}的专属私密记
 - 上次对话摘要：暂无记录
 `;
 
+export function createDesktopMemoryCoordinator(repoRoot: string): MemoryCoordinator {
+  return new MemoryCoordinator(new NodeFsMemoryAdapter(repoRoot));
+}
+
 export function memoryPaths(repoRoot: string, charId: string) {
   const base = join(repoRoot, 'memory');
   const shared = join(base, 'shared');
@@ -79,7 +92,10 @@ export function memoryPaths(repoRoot: string, charId: string) {
     backupDir,
     userProfile: join(shared, 'user-profile.md'),
     worldEvents: join(shared, 'world-events.md'),
+    publicCard: join(shared, 'public-card.json'),
+    worldEventsJson: join(shared, 'world-events.json'),
     charMemory: join(charDir, 'memory.md'),
+    book: join(charDir, 'book.json'),
     history: join(charDir, 'history.jsonl'),
     state: join(charDir, 'state.json'),
   };
@@ -96,6 +112,9 @@ export function getFileMtimeMs(filePath: string): number {
 export function getLatestMemoryMtimeMs(repoRoot: string, charId: string): number {
   const p = memoryPaths(repoRoot, charId);
   return Math.max(
+    getFileMtimeMs(p.book),
+    getFileMtimeMs(p.publicCard),
+    getFileMtimeMs(p.worldEventsJson),
     getFileMtimeMs(p.userProfile),
     getFileMtimeMs(p.charMemory),
     getFileMtimeMs(p.worldEvents),
@@ -108,37 +127,7 @@ export function backupMemoryFile(
   filePath: string,
   maxBackups = 3,
 ): string | null {
-  if (!existsSync(filePath)) return null;
-  const backupDir = memoryPaths(repoRoot, charId).backupDir;
-  mkdirSync(backupDir, { recursive: true });
-  const filename = basename(filePath);
-  let ts = Date.now();
-  let backupPath = join(backupDir, `${filename}.${ts}.bak`);
-  while (existsSync(backupPath)) {
-    ts += 1;
-    backupPath = join(backupDir, `${filename}.${ts}.bak`);
-  }
-  copyFileSync(filePath, backupPath);
-
-  const prefix = `${filename}.`;
-  const suffix = '.bak';
-  const matching = readdirSync(backupDir)
-    .filter(name => name.startsWith(prefix) && name.endsWith(suffix))
-    .sort((a, b) => {
-      const ta = Number(a.slice(prefix.length, -suffix.length)) || 0;
-      const tb = Number(b.slice(prefix.length, -suffix.length)) || 0;
-      return ta - tb || a.localeCompare(b);
-    });
-  if (matching.length > maxBackups) {
-    for (const oldName of matching.slice(0, matching.length - maxBackups)) {
-      try {
-        unlinkSync(join(backupDir, oldName));
-      } catch {
-        // ignore cleanup error
-      }
-    }
-  }
-  return backupPath;
+  return createRollingBackup(memoryPaths(repoRoot, charId).backupDir, filePath, maxBackups);
 }
 
 export function ensureMemoryFiles(repoRoot: string, charId: string, charName: string): void {
@@ -199,9 +188,14 @@ export function readMemoryState(repoRoot: string, charId: string): CharacterMemo
       turnsInSession: typeof raw.turnsInSession === 'number' ? raw.turnsInSession : 0,
       lastActiveAt: typeof raw.lastActiveAt === 'string' ? raw.lastActiveAt : null,
       lastConsolidatedLine: typeof raw.lastConsolidatedLine === 'number' ? raw.lastConsolidatedLine : 0,
+      ...(typeof raw.lastConsolidatedAt === 'string' ? { lastConsolidatedAt: raw.lastConsolidatedAt } : {}),
       ...(typeof raw.lastMemoryMtimeMs === 'number' && Number.isFinite(raw.lastMemoryMtimeMs)
         ? { lastMemoryMtimeMs: raw.lastMemoryMtimeMs }
         : {}),
+      ...(typeof raw.lastBookUpdatedAt === 'number' && Number.isFinite(raw.lastBookUpdatedAt)
+        ? { lastBookUpdatedAt: raw.lastBookUpdatedAt }
+        : {}),
+      ...(typeof raw.lastSeenWorldEventId === 'string' ? { lastSeenWorldEventId: raw.lastSeenWorldEventId } : {}),
     };
   } catch {
     return { conversationId: null, turnsInSession: 0, lastActiveAt: null, lastConsolidatedLine: 0 };
@@ -215,12 +209,7 @@ export function writeMemoryState(repoRoot: string, charId: string, state: Charac
 }
 
 export function sanitizeHistoryText(text: string): string {
-  return text
-    .replace(/<las-detail>[\s\S]*?<\/las-detail>/gi, '')
-    .replace(/<las-cues>[\s\S]*?<\/las-cues>/gi, '')
-    .replace(/\r?\n*【用户附加文件】[\s\S]*$/m, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return sanitizeHistoryTextPure(text);
 }
 
 export function appendHistoryTurn(repoRoot: string, charId: string, user: string, assistant: string): number {
@@ -228,7 +217,12 @@ export function appendHistoryTurn(repoRoot: string, charId: string, user: string
   mkdirSync(p.charDir, { recursive: true });
   const cleanUser = sanitizeHistoryText(user);
   const cleanAssistant = sanitizeHistoryText(assistant);
-  const entry: HistoryEntry = { ts: new Date().toISOString(), user: cleanUser, assistant: cleanAssistant };
+  const entry: HistoryTurn = {
+    id: generateStableId('t'),
+    ts: new Date().toISOString(),
+    user: cleanUser,
+    assistant: cleanAssistant,
+  };
   appendFileSync(p.history, JSON.stringify(entry) + '\n', 'utf8');
   return countHistoryLines(p.history);
 }
@@ -268,6 +262,16 @@ export function deleteHistoryEntry(repoRoot: string, charId: string, index: numb
     state.lastConsolidatedLine = Math.max(0, state.lastConsolidatedLine - 1);
     writeMemoryState(repoRoot, charId, state);
   }
+  // Keep v2 book.json reconciled if present
+  const adapter = new NodeFsMemoryAdapter(repoRoot);
+  const book = adapter.readBook(charId);
+  if (book) {
+    const remaining = adapter.readHistory(charId);
+    const rec = reconcileBookWithHistory(book, remaining);
+    if (rec.changed) {
+      adapter.writeBook(charId, rec.book);
+    }
+  }
   return { deleted: true, totalLines: lines.length };
 }
 
@@ -276,35 +280,16 @@ export function readRecentHistory(repoRoot: string, charId: string, limit: numbe
   const p = memoryPaths(repoRoot, charId);
   if (!existsSync(p.history)) return [];
   const lines = readFileSync(p.history, 'utf8').split(/\r?\n/).filter(line => line.trim().length > 0);
-  const slice = lines.slice(-limit);
   const out: HistoryEntry[] = [];
-  for (const line of slice) {
+  for (const line of lines) {
     try {
-      out.push(JSON.parse(line) as HistoryEntry);
+      const parsed = JSON.parse(line) as HistoryEntry;
+      if (!parsed.omit) out.push(parsed);
     } catch {
       // skip malformed line
     }
   }
-  return out;
-}
-
-export function formatLocalTime(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const days = ['日', '一', '二', '三', '四', '五', '六'];
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}（周${days[d.getDay()]}）`;
-}
-
-export function formatTimeGap(lastActiveIso: string | null, now: Date): string {
-  if (!lastActiveIso) return '首次开启长期记忆对话';
-  const prev = new Date(lastActiveIso);
-  if (Number.isNaN(prev.getTime())) return '未知';
-  const diffMin = Math.max(0, Math.round((now.getTime() - prev.getTime()) / 60_000));
-  if (diffMin < 2) return '刚刚（不到 2 分钟前）';
-  if (diffMin < 60) return `${diffMin} 分钟前`;
-  const diffHours = Math.round(diffMin / 60);
-  if (diffHours < 24) return `约 ${diffHours} 小时前`;
-  const diffDays = Math.round(diffHours / 24);
-  return `约 ${diffDays} 天前（${diffHours} 小时前）`;
+  return out.slice(-limit);
 }
 
 /** Builds a compact, natural memory block to inject at the start of a conversation session. */
@@ -394,7 +379,6 @@ export function applyMemoryOps(
   const lines = rawLines.length === 1 && rawLines[0] === '' ? [] : [...rawLines];
   let changed = false;
 
-  // 1. Remove matching non-pinned lines
   if (Array.isArray(ops.remove)) {
     for (const rawTarget of ops.remove) {
       if (typeof rawTarget !== 'string') continue;
@@ -413,7 +397,6 @@ export function applyMemoryOps(
     }
   }
 
-  // 2. Update matching non-pinned lines
   if (Array.isArray(ops.update)) {
     for (const item of ops.update) {
       if (!item || typeof item !== 'object') continue;
@@ -436,7 +419,6 @@ export function applyMemoryOps(
     }
   }
 
-  // 3. Add new bullet lines (skip exact duplicates)
   if (Array.isArray(ops.add)) {
     for (const rawAdd of ops.add) {
       if (typeof rawAdd !== 'string') continue;
@@ -452,7 +434,6 @@ export function applyMemoryOps(
     }
   }
 
-  // 4. Update or append lastSummary line (unless pinned)
   if (typeof ops.lastSummary === 'string' && ops.lastSummary.trim()) {
     const summaryLine = `- 上次对话摘要：${normalizeSingleLine(ops.lastSummary)}`;
     const idx = lines.findIndex(line => /^-\s*上次对话摘要[：:]/.test(line.trim()));
@@ -528,10 +509,8 @@ export function appendWorldEventText(
 }
 
 /**
- * Runs a lightweight background consolidation turn via the active harness to distill recent dialogue into:
- * 1) shared user-profile.md, 2) character-private memory.md, and 3) optional public world-event entry.
- * Uses incremental JSON ops with [PIN] protection, mtime conflict detection, and rolling backups (max 3).
- * Returns true if memory was updated or consolidated cleanly without conflict.
+ * Legacy-compatible consolidation entry point (retained for v1 facade callers & tests).
+ * Desktop chat-bridge now uses `MemoryCoordinator.consolidate()` directly for v2.
  */
 export async function consolidateMemory(
   repoRoot: string,
@@ -564,9 +543,9 @@ export async function consolidateMemory(
     '',
     '严格规则：',
     '1. 带有 `[PIN]` 标记的行是用户置顶的不可变记忆，绝对禁止修改或删除！',
-    '2. profileOps（可选）：对用户共享画像的增量更新，包含 add（新增条目数组）、update（{match, text} 数组，match 为原行中唯一子串）、remove（待删原行子串数组）。无变化可省略或留空数组。',
-    '3. charOps（可选）：对角色专属私密记忆的增量更新，包含 add、update、remove，以及 lastSummary（本次对话的 1 句简短摘要）。',
-    '4. worldEvent：字符串或 null。只有当对话中出现「其他角色也适合听说、能引发自然互动或吃醋/关心」的日常事件时，写 1 句 50 字以内的第三人称客观简述；纯私密内容或普通寒暄请填 null。',
+    '2. profileOps（可选）：对用户共享画像的增量更新，包含 add、update、remove。',
+    '3. charOps（可选）：对角色专属私密记忆的增量更新，包含 add、update、remove，以及 lastSummary。',
+    '4. worldEvent：字符串或 null。',
     '',
     `【当前用户共享画像】\n${currentProfile}`,
     '',
@@ -598,7 +577,6 @@ export async function consolidateMemory(
     return true;
   };
 
-  // 1. Update user-profile.md (incremental ops preferred, legacy full-text fallback supported)
   if (isOpsObject(distilled.profileOps)) {
     const res = applyMemoryOps(currentProfile, distilled.profileOps);
     if (res.changed) {
@@ -611,7 +589,6 @@ export async function consolidateMemory(
     }
   }
 
-  // 2. Update memory.md (incremental ops preferred, legacy full-text fallback supported)
   if (isOpsObject(distilled.charOps)) {
     const res = applyMemoryOps(currentCharMem, distilled.charOps);
     if (res.changed) {
@@ -624,7 +601,6 @@ export async function consolidateMemory(
     }
   }
 
-  // 3. Append world-events.md (with mtime check + rolling backup)
   if (typeof distilled.worldEvent === 'string' && distilled.worldEvent.trim()) {
     const rebuilt = appendWorldEventText(
       currentWorldEvents,
@@ -637,8 +613,6 @@ export async function consolidateMemory(
     }
   }
 
-  // Re-read state so we don't clobber conversationId/turns updated concurrently during async run.
-  // If a file was skipped due to concurrent user edit, keep lastConsolidatedLine so next run can re-merge.
   if (!skippedConflict) {
     const latest = readMemoryState(repoRoot, charId);
     latest.lastConsolidatedLine = Math.max(latest.lastConsolidatedLine, totalLines);
