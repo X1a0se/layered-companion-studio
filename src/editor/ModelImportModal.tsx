@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { I18N, UI_LANGUAGES, type UiLanguage } from './i18n';
-import { isMobileStandaloneMode } from '../mobile/native-plugin';
+import { isMobileStandaloneMode } from '@platform-mobile';
 
 interface ModelImportModalProps {
   open: boolean;

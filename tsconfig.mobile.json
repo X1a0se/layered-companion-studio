@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@platform-mobile": ["./src/mobile/mobile-entry.ts"]
+    }
+  },
+  "include": ["src", "tests", "tools", "vite.config.ts"],
+  "exclude": []
+}

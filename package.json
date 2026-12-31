@@ -15,10 +15,11 @@
     "pack-model": "node --experimental-strip-types tools/pack-model.ts",
     "export-rig": "node --experimental-strip-types tools/export-rig.ts",
     "typecheck": "tsc --noEmit",
+    "typecheck:mobile-legacy": "tsc -p tsconfig.mobile.json --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
     "build:electron": "node scripts/build-electron.mjs",
-    "build:android-assets": "npm run build && node scripts/prepare-android-assets.mjs && npx cap sync android",
+    "build:android-assets": "npm run typecheck:mobile-legacy && vite build --mode mobile-legacy && node scripts/prepare-android-assets.mjs && npx cap sync android",
     "dist:win": "npm run build && npm run build:electron && electron-builder --win dir zip"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CLI_INSTALL_HINTS, I18N, OPENAI_PRESET_I18N, type UiLanguage } from './i18n';
-import { isMobileStandaloneMode } from '../mobile/native-plugin';
+import { isMobileStandaloneMode } from '@platform-mobile';
 import { createDefaultApiProfile, findApiPreset } from '../server/harness/api-presets';
 import { resolveApiEndpoints } from '../server/harness/api-protocol';
 import type {

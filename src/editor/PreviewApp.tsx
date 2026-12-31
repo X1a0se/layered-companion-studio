@@ -54,11 +54,17 @@ import {
   type PomodoroPhase,
   type PomodoroSettings,
 } from './pomodoro';
-import { MobileSettingsModal } from '../mobile/MobileSettingsModal';
-import { setMobileMuted } from '../mobile/edge-tts-client';
-import { getTouchReactions } from '../mobile/default-data';
-import { getConnectionConfigSync } from '../mobile/storage';
-import { isMobileStandaloneMode, isNativeAndroid, isOverlayMode, LasNative, saveBlobAsFile } from '../mobile/native-plugin';
+import {
+  getConnectionConfigSync,
+  isMobileStandaloneMode,
+  isNativeAndroid,
+  isOverlayMode,
+  LasNative,
+  MobileSettingsModal,
+  saveBlobAsFile,
+  setMobileMuted,
+} from '@platform-mobile';
+import { getTouchReactions } from './touch-reactions';
 import {
   HTML_LANG,
   I18N,
